@@ -379,22 +379,39 @@ impl Session {
             );
         }
 
-        let response = match self.connector.send_message(uuid, cmd.into()) {
-            Ok(response_bytes) => response::Message::parse(response_bytes)?,
+        // Any failure from here on aborts the session. By this point the
+        // command has been MACed, which advanced the MAC chaining value, but
+        // the command counter only advances once a response's R-MAC has been
+        // verified. Keeping the session after a failed exchange would leave it
+        // out of step with the HSM and would encrypt the next command under
+        // the same IV as this one.
+        let response_bytes = match self.connector.send_message(uuid, cmd.into()) {
+            Ok(bytes) => bytes,
             Err(e) => {
-                // Abort the session in the event of errors
                 self.abort();
                 return Err(e.into());
+            }
+        };
+
+        let response = match response::Message::parse(response_bytes) {
+            Ok(response) => response,
+            Err(e) => {
+                self.abort();
+                return Err(e);
             }
         };
         self.last_active = Instant::now();
 
         if response.is_err() {
+            // Error responses at this level are not authenticated (they carry
+            // no R-MAC), so all we can conclude is that the exchange failed.
             session_error!(self, "uuid={} error={:?}", &uuid, response.code);
+            let session_id = self.id().to_u8();
+            self.abort();
             fail!(
                 ErrorKind::ResponseError,
                 "HSM error (session: {})",
-                self.id().to_u8(),
+                session_id,
             );
         }
 
@@ -640,5 +657,85 @@ mod tests {
         };
 
         session.close().expect("closing must not error");
+    }
+
+    /// Connector which hands back a canned reply in place of the HSM's, the
+    /// way a hostile `yubihsm-connector` (or anyone on the path to it) can.
+    #[derive(Debug, Clone)]
+    struct ForgingConnector {
+        hsm: Connector,
+        forged_reply: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    }
+
+    impl crate::connector::Connectable for ForgingConnector {
+        fn box_clone(&self) -> Box<dyn crate::connector::Connectable> {
+            Box::new(self.clone())
+        }
+
+        fn connect(
+            &self,
+        ) -> Result<Box<dyn crate::connector::Connection>, crate::connector::Error> {
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    impl crate::connector::Connection for ForgingConnector {
+        fn send_message(
+            &self,
+            uuid: uuid::Uuid,
+            msg: crate::connector::Message,
+        ) -> Result<crate::connector::Message, crate::connector::Error> {
+            match self.forged_reply.lock().unwrap().take() {
+                Some(reply) => Ok(reply.into()),
+                None => self.hsm.send_message(uuid, msg),
+            }
+        }
+    }
+
+    /// Open a session, then answer its next command with `forged_reply`.
+    fn session_after_forged_reply(forged_reply: &[u8]) -> Session {
+        let forged = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let driver: Box<dyn crate::connector::Connectable> = Box::new(ForgingConnector {
+            hsm: Connector::mockhsm(),
+            forged_reply: forged.clone(),
+        });
+
+        let mut session = Session::open(
+            Connector::from(driver),
+            &Credentials::default(),
+            Timeout::default(),
+        )
+        .expect("failed opening session");
+
+        session
+            .send_command(&crate::device::commands::DeviceInfoCommand {})
+            .expect("session should work before the forged reply");
+        assert!(session.is_open());
+
+        *forged.lock().unwrap() = Some(forged_reply.to_vec());
+        session
+            .send_command(&crate::device::commands::DeviceInfoCommand {})
+            .expect_err("forged reply must not be accepted");
+
+        session
+    }
+
+    /// An unauthenticated error reply must end the session.
+    ///
+    /// The command counter only advances once an R-MAC verifies, so a session
+    /// kept open after such a reply would encrypt its next command under the
+    /// IV it just used, and would be out of step with the HSM from then on.
+    #[test]
+    fn unauthenticated_error_reply_aborts_the_session() {
+        // Error code 0x7f, 1 byte of data: `DeviceInvalidCommand`
+        let session = session_after_forged_reply(&[0x7f, 0x00, 0x01, 0x02]);
+        assert!(!session.is_open());
+    }
+
+    /// A reply which can't be parsed must end the session, for the same reason.
+    #[test]
+    fn unparseable_reply_aborts_the_session() {
+        let session = session_after_forged_reply(&[0x00]);
+        assert!(!session.is_open());
     }
 }
