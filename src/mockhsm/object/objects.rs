@@ -454,6 +454,34 @@ impl Objects {
         Ok(object_key)
     }
 
+    /// Encrypt arbitrary data under a wrap key.
+    ///
+    /// The device adds a 1-byte identifier to the data in addition to the nonce
+    /// and MAC (`YH_CCM_WRAP_OVERHEAD` in `libyubihsm`). Its value and position
+    /// aren't documented, so this follows the format of wrapped objects, whose
+    /// plaintext starts with the wrap key's algorithm.
+    pub fn wrap_data(&self, wrap_key_id: Id, plaintext: &[u8]) -> Result<wrap::Message, Error> {
+        let wrap_key = self.get_wrap_key(wrap_key_id)?;
+        let nonce = wrap::Nonce::generate();
+        let mut ciphertext = vec![wrap_key.algorithm().to_u8()];
+        ciphertext.extend_from_slice(plaintext);
+        wrap_key.encrypt_in_place(&nonce, b"", &mut ciphertext)?;
+        Ok(wrap::Message { nonce, ciphertext })
+    }
+
+    /// Decrypt data encrypted with [`Objects::wrap_data`]
+    pub fn unwrap_data(&self, wrap_key_id: Id, message: wrap::Message) -> Result<Vec<u8>, Error> {
+        let wrap_key = self.get_wrap_key(wrap_key_id)?;
+        let mut data = message.ciphertext;
+        wrap_key.decrypt_in_place(&message.nonce, b"", &mut data)?;
+
+        if data.first() != Some(&wrap_key.algorithm().to_u8()) {
+            fail!(ErrorKind::CryptoError, "not wrapped data");
+        }
+
+        Ok(data.split_off(1))
+    }
+
     /// Iterate over the objects
     pub fn iter(&self) -> Iter<'_> {
         self.0.iter()

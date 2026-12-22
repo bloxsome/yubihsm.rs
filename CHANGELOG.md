@@ -56,6 +56,8 @@ safety changes, the ordering derives, and lifting the restriction on using the
 - MockHSM: RSA support in `put_asymmetric_key` ([#510]), a `decrypt_oaep`
   backend ([#553]), attestation support ([#576]), and handling of `DeviceInfo`
   without an authenticated session, matching the device ([#676])
+- MockHSM: support for SSH templates, OTP AEAD key import, wrapping and
+  unwrapping data, and (with the `untested` feature) ECDH
 
 ### Changed
 - The RustCrypto `rsa` dependency is now optional and enabled by the new `rsa`
@@ -101,6 +103,10 @@ safety changes, the ordering derives, and lifting the restriction on using the
   ([#608], [#609])
 
 ### Fixed
+- **Breaking:** `Client::put_otp_aead_key` takes a `nonce_id`. The device
+  requires one, but it was missing from the command
+- **Breaking:** `Client::sign_ssh_certificate` takes a 256-byte signature, as
+  the device expects, rather than 32 bytes
 - Audit log entries were silently truncated, and the wrong object length was
   reported for wrapped RSA keys ([#559], [#653])
 - ECDSA public key deserialization for ECC curves ([#558]) and ECDSA

@@ -1,7 +1,9 @@
 //! Object "payloads" in the MockHsm are instances of software implementations
 //! of supported cryptographic primitives, already initialized with a private key
 
-use crate::{algorithm::Algorithm, asymmetric, authentication, hmac, opaque, symmetric, wrap};
+use crate::{
+    algorithm::Algorithm, asymmetric, authentication, hmac, opaque, otp, symmetric, template, wrap,
+};
 use digest::{typenum::Unsigned, OutputSizeUser};
 use ecdsa::{
     elliptic_curve::{sec1::ToSec1Point, FieldBytesSize, Generate},
@@ -46,8 +48,14 @@ pub(crate) enum Payload {
     /// Opaque data
     Opaque(opaque::Algorithm, Vec<u8>),
 
+    /// Yubico OTP AEAD key: 4-byte nonce ID followed by an AES key
+    OtpAeadKey(otp::Algorithm, Vec<u8>),
+
     /// Symmetric key
     Symmetric(symmetric::Algorithm, Vec<u8>),
+
+    /// Certificate template
+    Template(template::Algorithm, Vec<u8>),
 
     /// Wrapping (i.e. symmetric encryption keys)
     WrapKey(wrap::Algorithm, Vec<u8>),
@@ -142,6 +150,8 @@ impl Payload {
                 Payload::AuthenticationKey(authentication::Key::from_slice(data).unwrap())
             }
             Algorithm::Symmetric(alg) => Payload::Symmetric(alg, data.into()),
+            Algorithm::Template(alg) => Payload::Template(alg, data.into()),
+            Algorithm::YubicoOtp(alg) => Payload::OtpAeadKey(alg, data.into()),
             _ => panic!("MockHsm does not support putting {algorithm:?} objects"),
         }
     }
@@ -234,6 +244,8 @@ impl Payload {
             Payload::Opaque(alg, _) => alg.into(),
             Payload::WrapKey(alg, _) => alg.into(),
             Payload::Symmetric(alg, _) => alg.into(),
+            Payload::Template(alg, _) => alg.into(),
+            Payload::OtpAeadKey(alg, _) => alg.into(),
         }
     }
 
@@ -271,6 +283,8 @@ impl Payload {
             Payload::Opaque(_, ref data) => data.len(),
             Payload::WrapKey(_, ref data) => data.len(),
             Payload::Symmetric(alg, _) => alg.key_len(),
+            Payload::Template(_, ref data) => data.len(),
+            Payload::OtpAeadKey(_, ref data) => data.len(),
         };
         l as u16
     }
@@ -349,6 +363,8 @@ impl Payload {
             Payload::Opaque(_, data) => data.clone(),
             Payload::WrapKey(_, data) => data.clone(),
             Payload::Symmetric(_, data) => data.clone(),
+            Payload::Template(_, data) => data.clone(),
+            Payload::OtpAeadKey(_, data) => data.clone(),
         }
     }
 }

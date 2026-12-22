@@ -50,3 +50,25 @@ fn force_audit_option_test() {
         assert_eq!(hsm_option, *audit_option);
     }
 }
+
+/// Configure the FIPS option. Only run against MockHsm, as changing this
+/// setting on a real device affects which algorithms it allows.
+#[cfg(feature = "mockhsm")]
+#[test]
+fn fips_option_test() {
+    use yubihsm::Client;
+
+    // Use a separate device so other tests don't see the option change
+    let client =
+        Client::open(crate::create_mockhsm_connector(), Default::default(), false).unwrap();
+
+    assert_eq!(client.get_fips_option().unwrap(), AuditOption::Off);
+
+    for option in [AuditOption::On, AuditOption::Off] {
+        client.set_fips_option(option).unwrap();
+        assert_eq!(client.get_fips_option().unwrap(), option);
+
+        // The other global option is unaffected
+        assert_eq!(client.get_force_audit_option().unwrap(), AuditOption::Off);
+    }
+}
