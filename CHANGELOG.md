@@ -79,8 +79,8 @@ safety changes, the ordering derives, and lifting the restriction on using the
   - `digest` v0.10 -> v0.11, `sha2` v0.10 -> v0.11, plus new `sha1`
   - `rand_core` v0.6 -> v0.10, plus new `rand` v0.10
   - `thiserror` v1 -> v2 ([#593])
-- Dependency requirements now name stable releases rather than pre-releases,
-  except `rsa` (0.10) and `ccm` (0.6), which have not yet shipped one ([#679])
+- Dependency requirements now name stable releases rather than pre-releases
+  ([#679])
 - **Breaking:** the `passwords` and `untested` features no longer imply `sha2`,
   which is now a mandatory dependency
 - **Breaking:** removed `From<&str> for object::Label`, which panicked on

@@ -30,7 +30,7 @@ or endorsed by Yubico (although whoever runs their Twitter account
 
 ## Minimum Supported Rust Version
 
-This crate requires Rust **1.70** or newer.
+This crate requires Rust **1.88** or newer.
 
 ## Supported Commands
 
@@ -41,21 +41,26 @@ supported, please open an issue requesting support.
 |--------------------------------|--------|-----------|-------------|
 | [Authenticate Session]         | ✅     | ✅        | Authenticate to HSM with password or encryption key |
 | [Blink Device]                 | ✅     | ✅        | Blink the HSM's LEDs (to identify it) |
-| [Change Authentication Key]    | ⛔     | ⛔        | Replace the authentication key used to create current session |
+| [Change Authentication Key]    | ✅     | ✅        | Replace the authentication key used to create current session |
 | [Close Session]                | ✅     | ✅        | Terminate an encrypted session with the HSM |
 | [Create OTP AEAD]              | ⛔     | ⛔        | Create a Yubico OTP AEAD |
 | [Create Session]               | ✅     | ✅        | Initiate a new encrypted session with the HSM |
-| [Decrypt OAEP]                 | ✅     | ⛔        | Decrypt data encrypted with RSA-OAEP |
+| [Decrypt CBC]                  | ✅     | ✅        | Decrypt data with AES-CBC using an HSM-backed key |
+| [Decrypt ECB]                  | ⛔     | ⛔        | Decrypt data with AES-ECB using an HSM-backed key |
+| [Decrypt OAEP]                 | ✅     | ✅ (RSA)  | Decrypt data encrypted with RSA-OAEP |
 | [Decrypt OTP]                  | ⛔     | ⛔        | Decrypt a Yubico OTP, obtaining counters and timer info |
 | [Decrypt PKCS1]                | ⛔     | ⛔        | Decrypt data encrypted with RSA-PKCS#1v1.5 |
 | [Delete Object]                | ✅     | ✅        | Delete an object of the given ID and type |
 | [Derive ECDH]                  | ⚠️      | ⛔        | Compute Elliptic Curve Diffie-Hellman using HSM-backed key |
 | [Device Info]                  | ✅     | ✅        | Get information about the HSM |
 | [Echo]                         | ✅     | ✅        | Echo a message sent to the HSM |
+| [Encrypt CBC]                  | ✅     | ✅        | Encrypt data with AES-CBC using an HSM-backed key |
+| [Encrypt ECB]                  | ⛔     | ⛔        | Encrypt data with AES-ECB using an HSM-backed key |
 | [Export Wrapped]               | ✅     | ✅        | Export an object from the HSM in encrypted form|
 | [Generate Asymmetric Key]      | ✅     | ✅        | Randomly generate new asymmetric key in the HSM |
 | [Generate HMAC Key]            | ✅     | ✅        | Randomly generate HMAC key in the HSM |
 | [Generate OTP AEAD Key]        | ⛔     | ⛔        | Randomly generate AES key for Yubico OTP authentication |
+| [Generate Symmetric Key]       | ✅     | ✅        | Randomly generate AES key for encryption in the HSM |
 | [Generate Wrap Key]            | ✅     | ✅        | Randomly generate AES key for exporting/importing objects |
 | [Get Log Entries]              | ✅     | ✅        | Obtain the audit log for the HSM |
 | [Get Object Info]              | ✅     | ✅        | Get information about an object |
@@ -73,6 +78,7 @@ supported, please open an issue requesting support.
 | [Put Opaque]                   | ✅     | ✅        | Put an opaque bytestring into the HSM |
 | [Put OTP AEAD Key]             | ✅     | ⛔        | Put a Yubico OTP key into the HSM |
 | [Put SSH Template]             | ✅     | ⛔        | Put SSH certificate template object into the HSM |
+| [Put Symmetric Key]            | ✅     | ✅        | Put an existing AES key into the HSM |
 | [Put Wrap Key]                 | ✅     | ✅        | Put an AES keywrapping key into the HSM |
 | [Randomize OTP AEAD]           | ⛔     | ⛔        | Randomly generate a Yubico OTP AEAD |
 | [Reset Device]                 | ✅     | ✅        | Reset the HSM back to factory default settings |
@@ -80,12 +86,12 @@ supported, please open an issue requesting support.
 | [Session Message]              | ✅     | ✅        | Send an encrypted message to the HSM |
 | [Set Log Index]                | ✅     | ✅        | Mark log messages in the HSM as consumed |
 | [Set Option]                   | ✅     | ✅        | Change HSM auditing settings |
-| [Sign Attestation Certificate] | ✅     | ⛔        | Create X.509 certificate for asymmetric key |
+| [Sign Attestation Certificate] | ✅     | ✅        | Create X.509 certificate for asymmetric key |
 | [Sign ECDSA]                   | ✅     | ✅        | Compute an ECDSA signature using HSM-backed key |
 | [Sign EdDSA]                   | ✅     | ✅        | Compute an Ed25519 signature using HSM-backed key |
 | [Sign HMAC]                    | ✅     | ✅        | Perform an HMAC operation using an HSM-backed key |
-| [Sign PKCS1]                   | ⚠️      | ⛔        | Compute an RSASSA-PKCS#1v1.5 signature using HSM-backed key |
-| [Sign PSS]                     | ⚠️      | ⛔        | Compute an RSASSA-PSS signature using HSM-backed key |
+| [Sign PKCS1]                   | ✅     | ✅ (RSA)  | Compute an RSASSA-PKCS#1v1.5 signature using HSM-backed key |
+| [Sign PSS]                     | ✅     | ✅ (RSA)  | Compute an RSASSA-PSS signature using HSM-backed key |
 | [Sign SSH Certificate]         | ⚠️      | ⛔        | Sign an SSH certificate request |
 | [Unwrap Data]                  | ✅     | ⛔        | Decrypt data encrypted using a wrap key |
 | [Verify HMAC]                  | ✅     | ✅        | Verify that an HMAC tag for given data is valid |
@@ -96,6 +102,8 @@ supported, please open an issue requesting support.
 | ✅ | Supported                |
 | ⚠️ | Partial/Untested Support |
 | ⛔ | Unsupported              |
+
+MockHSM support marked (RSA) requires the [`rsa` feature](#rsa-feature).
 
 NOTE: Commands marked ⚠️ have not been properly tested and may contain bugs or
 not work at all. They are disabled by default: to use them you must enable the
@@ -168,7 +176,7 @@ See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
 [deps-image]: https://deps.rs/repo/github/iqlusioninc/yubihsm.rs/status.svg
 [deps-link]: https://deps.rs/repo/github/iqlusioninc/yubihsm.rs
 [license-image]: https://img.shields.io/badge/license-Apache2.0/MIT-blue.svg
-[rustc-image]: https://img.shields.io/badge/rustc-1.70+-blue.svg
+[rustc-image]: https://img.shields.io/badge/rustc-1.88+-blue.svg
 
 [//]: # (general links)
 
@@ -195,21 +203,26 @@ See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
 
 [Authenticate Session]: https://developers.yubico.com/YubiHSM2/Commands/Authenticate_Session.html
 [Blink Device]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.blink_device
-[Change Authentication Key]: https://developers.yubico.com/YubiHSM2/Commands/Change_Authentication_Key.html
+[Change Authentication Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.change_authentication_key
 [Close Session]: https://developers.yubico.com/YubiHSM2/Commands/Close_Session.html
 [Create OTP AEAD]: https://developers.yubico.com/YubiHSM2/Commands/Create_Otp_Aead.html
 [Create Session]: https://developers.yubico.com/YubiHSM2/Commands/Create_Session.html
 [Derive ECDH]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.derive_ecdh
-[Decrypt OAEP]: https://developers.yubico.com/YubiHSM2/Commands/Decrypt_Oaep.html
+[Decrypt CBC]: https://docs.rs/yubihsm/latest/yubihsm/symmetric/cbc/index.html
+[Decrypt ECB]: https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html
+[Decrypt OAEP]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.decrypt_oaep
 [Decrypt OTP]: https://developers.yubico.com/YubiHSM2/Commands/Decrypt_Otp.html
 [Decrypt PKCS1]: https://developers.yubico.com/YubiHSM2/Commands/Decrypt_Pkcs1.html
 [Delete Object]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.delete_object
 [Device Info]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.device_info
 [Echo]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.echo
+[Encrypt CBC]: https://docs.rs/yubihsm/latest/yubihsm/symmetric/cbc/index.html
+[Encrypt ECB]: https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html
 [Export Wrapped]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.export_wrapped
 [Generate Asymmetric Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.generate_asymmetric_key
 [Generate HMAC Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.generate_hmac_key
 [Generate OTP AEAD Key]: https://developers.yubico.com/YubiHSM2/Commands/Generate_Otp_Aead_Key.html
+[Generate Symmetric Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.generate_symmetric_key
 [Generate Wrap Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.generate_wrap_key
 [Get Log Entries]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.get_log_entries
 [Get Object Info]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.get_object_info
@@ -227,6 +240,7 @@ See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
 [Put Opaque]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.put_opaque
 [Put OTP AEAD Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.put_otp_aead_key
 [Put SSH Template]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.put_template
+[Put Symmetric Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.put_symmetric_key
 [Put Wrap Key]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.put_wrap_key
 [Randomize OTP AEAD]: https://developers.yubico.com/YubiHSM2/Commands/Randomize_Otp_Aead.html
 [Reset Device]: https://docs.rs/yubihsm/latest/yubihsm/client/struct.Client.html#method.reset_device
