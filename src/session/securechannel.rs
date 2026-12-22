@@ -468,13 +468,12 @@ impl SecureChannel {
         mac.update(&[session_id.to_u8()]);
         mac.update(&response.data);
 
-        if response
-            .mac
-            .as_ref()
-            .expect("missing R-MAC tag!")
-            .verify(&mac.finalize().into_bytes())
-            .is_err()
-        {
+        let Some(response_mac) = response.mac.as_ref() else {
+            self.terminate();
+            fail!(ErrorKind::ProtocolError, "missing R-MAC tag in response");
+        };
+
+        if response_mac.verify(&mac.finalize().into_bytes()).is_err() {
             self.terminate();
             fail!(ErrorKind::VerifyFailed, "R-MAC mismatch!");
         }
@@ -832,6 +831,34 @@ mod tests {
             response.err().unwrap().to_string(),
             "cryptographic verification failed: R-MAC mismatch!"
         );
+    }
+
+    /// The MAC is optional when parsing, so a peer can leave it out. That must
+    /// be an error which terminates the channel, not a panic.
+    #[test]
+    fn missing_mac_test() {
+        let (mut host_channel, mut card_channel) = create_channel_pair();
+
+        let command_ciphertext = host_channel
+            .encrypt_command(
+                command::Message::create(COMMAND_CODE, Vec::from(COMMAND_DATA)).unwrap(),
+            )
+            .unwrap();
+        let decrypted_command = card_channel.decrypt_command(command_ciphertext).unwrap();
+        let mut response_ciphertext = card_channel
+            .encrypt_response(response::Message::success(
+                decrypted_command.command_type,
+                decrypted_command.data,
+            ))
+            .unwrap();
+
+        response_ciphertext.mac = None;
+
+        let err = host_channel
+            .decrypt_response(response_ciphertext)
+            .expect_err("a response without a MAC must be rejected");
+        assert_eq!(*err.kind(), ErrorKind::ProtocolError);
+        assert_eq!(host_channel.security_level, SecurityLevel::Terminated);
     }
 }
 
