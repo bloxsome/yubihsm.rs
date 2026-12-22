@@ -16,7 +16,7 @@ fn main() {
 
     println!(
         "starting server at http://{}:{}",
-        &http_config.addr, http_config.port
+        http_config.addr, http_config.port
     );
 
     let server = yubihsm::connector::http::Server::new(&http_config, connector).unwrap();

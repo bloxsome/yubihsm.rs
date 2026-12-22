@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The first release since 0.42.1 (August 2023), covering 99 commits. This is a
 substantial breaking release: the minimum supported Rust version moves from
-1.67 to 1.88, and the entire RustCrypto dependency stack advances a major
+1.67 to 1.100, and the entire RustCrypto dependency stack advances a major
 version.
 
 Several changes here originated as pull requests from David Runge ([#665],
@@ -61,7 +61,7 @@ safety changes, the ordering derives, and lifting the restriction on using the
 - The RustCrypto `rsa` dependency is now optional and enabled by the new `rsa`
   feature. Wire-level RSA commands remain available without it; RustCrypto
   interoperability and MockHSM's software RSA implementation require it.
-- **MSRV is now 1.88** (was 1.67) ([#551], [#568], [#571], [#613], [#616], [#680])
+- **MSRV is now 1.100** (was 1.67) ([#551], [#568], [#571], [#613], [#616], [#680])
 - **Breaking:** the `Connectable` trait now requires `std::fmt::Debug`.
   Downstream crates implementing custom connectors must add it ([#660])
 - **Breaking:** `client::ErrorKind` and `session::ErrorKind` gain new variants.
@@ -79,8 +79,8 @@ safety changes, the ordering derives, and lifting the restriction on using the
   - `digest` v0.10 -> v0.11, `sha2` v0.10 -> v0.11, plus new `sha1`
   - `rand_core` v0.6 -> v0.10, plus new `rand` v0.10
   - `thiserror` v1 -> v2 ([#593])
-- Dependency requirements now name stable releases rather than pre-releases,
-  except `rsa` (0.10) and `ccm` (0.6), which have not yet shipped one ([#679])
+- Dependency requirements now name stable releases rather than pre-releases
+  ([#679])
 - **Breaking:** the `passwords` and `untested` features no longer imply `sha2`,
   which is now a mandatory dependency
 - **Breaking:** removed `From<&str> for object::Label`, which panicked on
