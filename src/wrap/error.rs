@@ -28,6 +28,15 @@ pub enum ErrorKind {
     /// Wrapping key algorithm mismatch
     #[error("Wrap key algorithm mismatch")]
     AlgorithmMismatch,
+
+    /// Message could not be decrypted: it has been modified, or was not
+    /// encrypted under this wrap key
+    #[error("decryption failed")]
+    DecryptFailed,
+
+    /// Message decrypted, but its contents are not a valid wrapped object
+    #[error("invalid plaintext")]
+    PlaintextInvalid,
 }
 
 impl ErrorKind {

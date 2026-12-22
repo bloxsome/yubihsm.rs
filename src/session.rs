@@ -708,13 +708,13 @@ mod tests {
         .expect("failed opening session");
 
         session
-            .send_command(&crate::device::commands::DeviceInfoCommand {})
+            .send_command(&device::commands::DeviceInfoCommand {})
             .expect("session should work before the forged reply");
         assert!(session.is_open());
 
         *forged.lock().unwrap() = Some(forged_reply.to_vec());
         session
-            .send_command(&crate::device::commands::DeviceInfoCommand {})
+            .send_command(&device::commands::DeviceInfoCommand {})
             .expect_err("forged reply must not be accepted");
 
         session

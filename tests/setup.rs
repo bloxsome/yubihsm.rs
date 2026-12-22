@@ -30,3 +30,37 @@ fn setup_test() {
     // TODO: actually test provisioning the profile
     let _profile = Profile::default().roles(vec![root_role]);
 }
+
+/// A profile which can't be provisioned must be rejected *before* the device
+/// is erased. Otherwise the caller is left with a wiped HSM that anyone can
+/// log in to with the default password.
+#[cfg(all(feature = "setup", feature = "mockhsm"))]
+#[test]
+fn invalid_profile_does_not_erase_the_device() {
+    use yubihsm::{opaque, setup, Client, Connector};
+
+    const OBJECT_ID: object::Id = 100;
+
+    let connector = Connector::mockhsm();
+    let client = Client::open(connector.clone(), Credentials::default(), true).unwrap();
+    client
+        .put_opaque(
+            OBJECT_ID,
+            Default::default(),
+            Domain::DOM1,
+            Capability::empty(),
+            opaque::Algorithm::Data,
+            vec![1, 2, 3],
+        )
+        .unwrap();
+
+    let profile = Profile::default().setup_auth_key_id(None);
+    let result =
+        setup::erase_device_and_init_with_profile(connector, Credentials::default(), profile);
+
+    assert!(result.is_err());
+    assert!(
+        client.get_opaque(OBJECT_ID).is_ok(),
+        "device was erased even though the profile was rejected"
+    );
+}

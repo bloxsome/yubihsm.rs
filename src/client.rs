@@ -971,14 +971,28 @@ impl Client {
     ///
     /// </div>
     ///
+    /// # Confirming the reset
+    ///
+    /// `Ok(())` means the reset command was sent and the HSM did not refuse
+    /// it. It does **not** prove the device was wiped. A device which accepts
+    /// the command reboots without always replying, so a lost connection at
+    /// that point is expected and is not reported as an error -- but a
+    /// connection lost *before* the command arrived looks the same from
+    /// here. When it matters that the keys are gone (e.g. decommissioning),
+    /// use [`Client::reset_device_and_reconnect`], which checks the device's
+    /// contents afterwards.
+    ///
     /// <https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html#reset-device-command>
     pub fn reset_device(&self) -> Result<(), Error> {
         let mut session = self.session()?;
 
         let result = session.send_command(&ResetDeviceCommand {});
         if let Err(e) = &result {
-            if *e.kind() == session::ErrorKind::ProtocolError {
-                // real devices can send protocol errors when the request has been accepted
+            if *e.kind() == session::ErrorKind::ProtocolError && !reset_was_not_sent(e) {
+                // Real devices can drop the connection or send a garbled
+                // reply once they have accepted the request and started
+                // rebooting, so this is not treated as a failure. It does
+                // mean the reset is unconfirmed: see the docs above.
                 debug!("error sending reset command: {e}");
             } else {
                 // other errors, such as insufficient permissions, should be propagated
@@ -999,6 +1013,11 @@ impl Client {
     /// Upon successfully resetting the device and autenticating using the
     /// default administrator credentials in key slot 0x01, a new
     /// [`Client`] is returned.
+    ///
+    /// Before returning, this confirms the device is in its factory state,
+    /// i.e. no objects are left on it besides the default authentication
+    /// key. If it holds anything else the reset did not take effect and an
+    /// error is returned.
     ///
     /// <div class="warning">
     ///
@@ -1036,7 +1055,7 @@ impl Client {
             match self.connect() {
                 Ok(_) => {
                     debug!("successfully reconnected to HSM after reset!");
-                    return Ok(());
+                    return self.ensure_factory_state();
                 }
                 Err(e) => {
                     // If we're past the deadline, return an error
@@ -1054,6 +1073,41 @@ impl Client {
                 }
             }
         }
+    }
+
+    /// Check that the device holds nothing but what a factory reset leaves
+    /// on it: the default authentication key, and the device's built-in
+    /// attestation key and certificate (object ID 0, which no user object
+    /// can have).
+    ///
+    /// Being able to log in with the default credentials is not enough to
+    /// show a reset happened: a device which was never reset may still have
+    /// its default authentication key.
+    #[cfg(feature = "passwords")]
+    fn ensure_factory_state(&self) -> Result<(), Error> {
+        /// Object ID of the device's built-in attestation key and certificate
+        const BUILT_IN_OBJECT_ID: object::Id = 0;
+
+        let is_default_auth_key = |entry: &object::Entry| {
+            entry.object_id == authentication::DEFAULT_AUTHENTICATION_KEY_ID
+                && entry.object_type == object::Type::AuthenticationKey
+        };
+
+        let leftover = self
+            .list_objects(&[])?
+            .iter()
+            .filter(|entry| !is_default_auth_key(entry) && entry.object_id != BUILT_IN_OBJECT_ID)
+            .count();
+
+        if leftover != 0 {
+            fail!(
+                ErrorKind::DeviceError,
+                "device still holds {} object(s) after reset: it was not wiped",
+                leftover
+            );
+        }
+
+        Ok(())
     }
 
     /// Configure the audit policy settings for a particular command, e.g. auditing
@@ -1395,5 +1449,118 @@ impl std::fmt::Debug for Client {
         f.debug_struct("Client")
             .field("connector", &self.connector)
             .finish_non_exhaustive()
+    }
+}
+
+/// Did this error come from a connector failure which means the command was
+/// never delivered to the HSM?
+fn reset_was_not_sent(err: &session::Error) -> bool {
+    use crate::connector::{self, ErrorKind::*};
+    use std::error::Error as _;
+
+    err.source()
+        .and_then(|source| source.downcast_ref::<connector::Error>())
+        .is_some_and(|err| {
+            matches!(
+                err.kind(),
+                AddrInvalid | AccessDenied | ConnectionFailed | DeviceBusyError
+            )
+        })
+}
+
+#[cfg(all(test, feature = "mockhsm", feature = "passwords"))]
+mod tests {
+    use super::*;
+    use crate::connector::{self, Connectable, Connection};
+
+    /// Connector which fails the next message with the given error instead
+    /// of delivering it to the HSM.
+    #[derive(Debug, Clone)]
+    struct LossyConnector {
+        hsm: Connector,
+        fail_next: Arc<Mutex<Option<connector::ErrorKind>>>,
+    }
+
+    impl Connectable for LossyConnector {
+        fn box_clone(&self) -> Box<dyn Connectable> {
+            Box::new(self.clone())
+        }
+
+        fn connect(&self) -> Result<Box<dyn Connection>, connector::Error> {
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    impl Connection for LossyConnector {
+        fn send_message(
+            &self,
+            uuid: uuid::Uuid,
+            msg: connector::Message,
+        ) -> Result<connector::Message, connector::Error> {
+            match self.fail_next.lock().unwrap().take() {
+                Some(kind) => Err(kind.into()),
+                None => self.hsm.send_message(uuid, msg),
+            }
+        }
+    }
+
+    /// Client for a MockHSM holding one object besides the default auth key,
+    /// plus a handle for making its connector lose the next message.
+    fn client_with_stored_object() -> (Client, Arc<Mutex<Option<connector::ErrorKind>>>) {
+        let fail_next = Arc::new(Mutex::new(None));
+        let driver: Box<dyn Connectable> = Box::new(LossyConnector {
+            hsm: Connector::mockhsm(),
+            fail_next: fail_next.clone(),
+        });
+
+        let client = Client::open(Connector::from(driver), Credentials::default(), true).unwrap();
+        client
+            .put_opaque(
+                100,
+                Default::default(),
+                Domain::DOM1,
+                Capability::empty(),
+                opaque::Algorithm::Data,
+                vec![1, 2, 3],
+            )
+            .unwrap();
+
+        (client, fail_next)
+    }
+
+    /// Failing to reach the HSM at all must not be reported as a reset.
+    #[test]
+    fn reset_device_fails_when_the_command_was_never_sent() {
+        let (client, fail_next) = client_with_stored_object();
+
+        *fail_next.lock().unwrap() = Some(connector::ErrorKind::ConnectionFailed);
+        assert!(client.reset_device().is_err());
+    }
+
+    /// A connection lost around the reset is ambiguous, so `reset_device`
+    /// lets it pass. `reset_device_and_reconnect` has to notice when the
+    /// device turns out not to have been wiped -- logging in with the default
+    /// credentials proves nothing if they were never changed.
+    #[test]
+    fn reset_and_reconnect_fails_when_the_device_was_not_wiped() {
+        let (mut client, fail_next) = client_with_stored_object();
+
+        *fail_next.lock().unwrap() = Some(connector::ErrorKind::IoError);
+        let err = client
+            .reset_device_and_reconnect(Duration::from_secs(5))
+            .expect_err("an unwiped device must not be reported as reset");
+
+        assert_eq!(*err.kind(), ErrorKind::DeviceError);
+    }
+
+    #[test]
+    fn reset_and_reconnect_succeeds_when_the_device_was_wiped() {
+        let (mut client, _) = client_with_stored_object();
+
+        client
+            .reset_device_and_reconnect(Duration::from_secs(5))
+            .unwrap();
+
+        assert!(client.get_opaque(100).is_err());
     }
 }
