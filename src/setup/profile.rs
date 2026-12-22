@@ -1,6 +1,6 @@
 //! Device provisioning profiles: all attributes required to initialize a device
 
-use super::{role::Role, Error, Report};
+use super::{role::Role, Error, ErrorKind, Report};
 use crate::{object, wrap, AuditOption, Client};
 use std::time::Duration;
 
@@ -92,6 +92,14 @@ impl Profile {
     {
         self.wrap_keys = keys.into_iter().collect();
         self
+    }
+
+    /// Check that this profile can be used for provisioning, returning the
+    /// ID of the setup auth key.
+    pub(super) fn validate(&self) -> Result<object::Id, Error> {
+        self.setup_auth_key_id.ok_or_else(|| {
+            format_err!(ErrorKind::SetupFailed, "profile setup_auth_key_id unset!").into()
+        })
     }
 
     /// Use this profile to provision the YubiHSM 2 with the given client

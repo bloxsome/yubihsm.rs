@@ -27,6 +27,10 @@ pub fn erase_device_and_init_with_profile(
     credentials: Credentials,
     profile: Profile,
 ) -> Result<Report, Error> {
+    // Check the profile before doing anything irreversible: a failure after
+    // the reset leaves a wiped device protected only by the default password.
+    profile.validate()?;
+
     // Reset the device
     let mut client = Client::open(connector, credentials, false)?;
     client.reset_device_and_reconnect(profile.reset_device_timeout)?;
@@ -40,9 +44,7 @@ pub fn erase_device_and_init_with_profile(
 ///
 /// The recommended approach is to use `erase_device_and_init_with_profile`
 pub fn init_with_profile(client: Client, profile: Profile) -> Result<Report, Error> {
-    let setup_auth_key_id = profile
-        .setup_auth_key_id
-        .ok_or_else(|| format_err!(ErrorKind::SetupFailed, "profile setup_auth_key_id unset!"))?;
+    let setup_auth_key_id = profile.validate()?;
 
     let temp_auth_key = authentication::Key::random();
 

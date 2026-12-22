@@ -102,10 +102,14 @@ impl Message {
         let cipher: super::key::AesCcm = key.into();
         let plaintext = cipher
             .decrypt(&self.nonce.to_nonce(), &*self.ciphertext)
-            .unwrap();
+            .map_err(|_| {
+                format_err!(
+                    ErrorKind::DecryptFailed,
+                    "message is corrupt or was not encrypted under this wrap key"
+                )
+            })?;
 
-        let plaintext = deserialize(&plaintext).unwrap();
-        Ok(plaintext)
+        deserialize(&plaintext).map_err(|e| ErrorKind::PlaintextInvalid.context(e).into())
     }
 }
 
@@ -440,5 +444,64 @@ mod tests {
         .expect("build message with ecdsa key");
 
         assert_eq!(plaintext.data, hex!("e7f8ffafd8f2e9d95c620d446b80b4a0b8a964c98d0cf6b22f2d5b88ed39d49989fba7f371eb3d132d2222cd11bfb00d63eb6adb68f45696099e5079db0f3bd0c806397b13471ac9279cca9a597e883957d258ff2baacfc7bdd7f8766299a4271849a4dd7bcb61a576fbf4f527c16bc424dcbdde2b155f6da6bc561e83a2b4058efea986556dd2b3eedfc1c763704db0"));
+    }
+
+    fn wrap_key(byte: u8) -> wrap::Key {
+        wrap::Key::from_bytes(0x1234, &[byte; 32]).expect("valid wrap key")
+    }
+
+    fn encrypted_message(key: &wrap::Key) -> Message {
+        let secret_key = p256::SecretKey::from_bytes(&[0x42; 32].into()).unwrap();
+
+        Plaintext::from_ecdsa(
+            Algorithm::Aes256Ccm,
+            0xcf,
+            Capability::SIGN_ECDSA,
+            Domain::DOM1,
+            "test key".parse().unwrap(),
+            secret_key,
+        )
+        .expect("build message with ecdsa key")
+        .encrypt(key)
+        .expect("encrypt message")
+    }
+
+    #[test]
+    fn decrypt_round_trips() {
+        let key = wrap_key(1);
+        assert!(encrypted_message(&key).decrypt(&key).is_ok());
+    }
+
+    /// Wrapped blobs come from disk or the network, so one that has been
+    /// tampered with has to be an error for the caller, not a panic.
+    #[test]
+    fn decrypt_rejects_a_modified_message() {
+        let key = wrap_key(1);
+        let mut message = encrypted_message(&key);
+        message.ciphertext[0] ^= 1;
+
+        let err = message.decrypt(&key).err().expect("must be rejected");
+        assert_eq!(*err.kind(), ErrorKind::DecryptFailed);
+    }
+
+    #[test]
+    fn decrypt_rejects_the_wrong_key() {
+        let message = encrypted_message(&wrap_key(1));
+
+        let err = message
+            .decrypt(&wrap_key(2))
+            .err()
+            .expect("must be rejected");
+        assert_eq!(*err.kind(), ErrorKind::DecryptFailed);
+    }
+
+    #[test]
+    fn decrypt_rejects_a_truncated_message() {
+        let key = wrap_key(1);
+        let mut message = encrypted_message(&key);
+        message.ciphertext.truncate(4);
+
+        let err = message.decrypt(&key).err().expect("must be rejected");
+        assert_eq!(*err.kind(), ErrorKind::DecryptFailed);
     }
 }

@@ -49,7 +49,7 @@ jobs:
             exit 1
           fi
       - name: Test with RSA
-        run: cargo test --features=mockhsm,rsa,secp256k1,untested
+        run: cargo test --features=http-server,mockhsm,rsa,secp256k1,untested
 
   rustfmt:
     runs-on: ubuntu-latest
