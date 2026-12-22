@@ -39,7 +39,7 @@ fn roundtrip_cbc_test() {
         let iv = Iv::<Encryptor>::generate_from_rng(rng);
 
         let encryptor = Encryptor::inner_iv_init(HsmKey::new(client.clone(), key_id), &iv);
-        let oracle_enc = cbc::Encryptor::<C>::new(&key, &iv);
+        let oracle_enc = cbc::Encryptor::<C>::new(key, &iv);
 
         let mut plaintext =
             vec![0; payload_blocks * <Encryptor as BlockSizeUser>::BlockSize::USIZE];
@@ -51,7 +51,7 @@ fn roundtrip_cbc_test() {
         assert_eq!(ciphertext, ciphertext_expected, "ciphertext mismatch");
 
         let decryptor = Decryptor::inner_iv_init(HsmKey::new(client.clone(), key_id), &iv);
-        let oracle_dec = cbc::Decryptor::<C>::new(&key, &iv);
+        let oracle_dec = cbc::Decryptor::<C>::new(key, &iv);
 
         let output = decryptor.decrypt_padded_vec::<P>(&ciphertext).unwrap();
         let output_expected = oracle_dec.decrypt_padded_vec::<P>(&ciphertext).unwrap();
