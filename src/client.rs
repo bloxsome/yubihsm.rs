@@ -264,6 +264,9 @@ impl Client {
     ///
     /// </div>
     ///
+    /// The returned value is not a full point, despite its type: the device
+    /// responds with only the X coordinate of the shared point.
+    ///
     /// You will need to enable the `untested` cargo feature to use it.
     ///
     /// <https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html#derive-ecdh-command>
@@ -805,7 +808,11 @@ impl Client {
 
     /// Put an existing OTP AEAD key into the HSM.
     ///
+    /// The `nonce_id` becomes part of the nonce of every AEAD created with
+    /// this key.
+    ///
     /// <https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html#put-otp-aead-key-command>
+    #[allow(clippy::too_many_arguments)]
     pub fn put_otp_aead_key<K>(
         &self,
         key_id: object::Id,
@@ -813,6 +820,7 @@ impl Client {
         domains: Domain,
         capabilities: Capability,
         algorithm: otp::Algorithm,
+        nonce_id: u32,
         key_bytes: K,
     ) -> Result<object::Id, Error>
     where
@@ -839,6 +847,7 @@ impl Client {
                     capabilities,
                     algorithm: algorithm.into(),
                 },
+                nonce_id: nonce_id.into(),
                 data,
             })?
             .key_id)
@@ -1342,6 +1351,10 @@ impl Client {
     ///
     /// </div>
     ///
+    /// `signature` is an RSA-2048 signature made with the timestamp key named
+    /// in the template. The response contains only the end of the certificate
+    /// (the CA's signature): append it to `request` for the whole certificate.
+    ///
     /// You will need to enable the `untested` cargo feature to use it.
     ///
     /// <https://docs.yubico.com/hardware/yubihsm-2/hsm-2-user-guide/hsm2-cmd-reference.html#sign-ssh-certificate-command>
@@ -1352,7 +1365,7 @@ impl Client {
         template_id: object::Id,
         algorithm: A,
         timestamp: u32,
-        signature: [u8; 32],
+        signature: [u8; 256],
         request: Vec<u8>,
     ) -> Result<ssh::Certificate, Error>
     where
@@ -1364,8 +1377,7 @@ impl Client {
                 template_id,
                 algorithm: algorithm.into(),
                 timestamp,
-                signature,
-                request,
+                signed_request: [signature.as_slice(), &request].concat(),
             })?
             .into())
     }

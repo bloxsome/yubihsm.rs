@@ -28,9 +28,9 @@ impl Command for DeriveEcdhCommand {
     type ResponseType = DeriveEcdhResponse;
 }
 
-/// Signed SSH certificates
+/// Response from `command::derive_ecdh`: the X coordinate of the shared point
 #[derive(Serialize, Deserialize, Debug)]
-pub struct DeriveEcdhResponse(ecdh::UncompressedPoint);
+pub struct DeriveEcdhResponse(pub(crate) ecdh::UncompressedPoint);
 
 impl Response for DeriveEcdhResponse {
     const COMMAND_CODE: command::Code = command::Code::DeriveEcdh;

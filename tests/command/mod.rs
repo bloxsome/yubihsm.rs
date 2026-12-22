@@ -5,6 +5,8 @@ pub mod change_authentication_key;
 #[cfg(feature = "rsa")]
 pub mod decrypt_oaep;
 pub mod delete_object;
+#[cfg(feature = "untested")]
+pub mod derive_ecdh;
 pub mod device_info;
 pub mod export_wrapped;
 pub mod generate_asymmetric_key;
@@ -19,11 +21,15 @@ pub mod list_objects;
 pub mod put_asymmetric_key;
 pub mod put_authentication_key;
 pub mod put_opaque;
+pub mod put_otp_aead_key;
+pub mod put_template;
 #[cfg(feature = "mockhsm")]
 pub mod reset_device;
+pub mod set_log_index;
 pub mod set_option;
 pub mod sign_attestation_certificate;
 #[cfg(not(feature = "mockhsm"))]
 pub mod sign_ecdsa;
 pub mod sign_eddsa;
 pub mod verify_hmac;
+pub mod wrap_data;

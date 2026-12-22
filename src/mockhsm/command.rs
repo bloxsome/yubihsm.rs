@@ -1,6 +1,8 @@
 //! Commands supported by the `MockHsm`
 
-use super::{object::Payload, state::State, MOCK_SERIAL_NUMBER};
+use super::{object::Payload, state::State, ErrorKind, MOCK_SERIAL_NUMBER};
+#[cfg(feature = "untested")]
+use crate::ecdh::commands::*;
 #[cfg(feature = "rsa")]
 use crate::rsa::{
     oaep::{commands::*, DecryptedData},
@@ -22,13 +24,13 @@ use crate::{
     hmac::{self, commands::*},
     object::{self, commands::*},
     opaque::{self, commands::*},
-    otp,
+    otp::{self, commands::*},
     response::{self, Response},
     rsa::{self, mgf},
     serialization::deserialize,
     session::{self, commands::*},
     symmetric::{self, commands::*},
-    template,
+    template::{self, commands::*},
     wrap::{self, commands::*},
     Capability,
 };
@@ -122,6 +124,8 @@ pub(crate) fn session_message(
         Code::BlinkDevice => BlinkDeviceResponse {}.serialize(),
         Code::CloseSession => return close_session(state, session_id),
         Code::DeleteObject => delete_object(state, &command.data),
+        #[cfg(feature = "untested")]
+        Code::DeriveEcdh => derive_ecdh(state, &command.data),
         Code::DeviceInfo => device_info(),
         Code::Echo => echo(&command.data),
         Code::ExportWrapped => export_wrapped(state, &command.data),
@@ -134,6 +138,7 @@ pub(crate) fn session_message(
         Code::GetOption => get_option(state, &command.data),
         Code::GetPseudoRandom => get_pseudo_random(state, &command.data),
         Code::GetPublicKey => get_public_key(state, &command.data),
+        Code::GetTemplate => get_template(state, &command.data),
         Code::SignHmac => sign_hmac(state, &command.data),
         Code::ImportWrapped => import_wrapped(state, &command.data),
         Code::ListObjects => list_objects(state, &command.data),
@@ -144,6 +149,8 @@ pub(crate) fn session_message(
         Code::PutAuthenticationKey => put_authentication_key(state, &command.data),
         Code::PutHmacKey => put_hmac_key(state, &command.data),
         Code::PutOpaqueObject => put_opaque(state, &command.data),
+        Code::PutOtpAead => put_otp_aead_key(state, &command.data),
+        Code::PutTemplate => put_template(state, &command.data),
         Code::SetOption => put_option(state, &command.data),
         Code::PutWrapKey => put_wrap_key(state, &command.data),
         Code::ResetDevice => {
@@ -160,10 +167,12 @@ pub(crate) fn session_message(
             }
             return Ok(reset_device(state, session_id));
         }
-        Code::SetLogIndex => SetLogIndexResponse {}.serialize(),
+        Code::SetLogIndex => set_log_index(&command.data),
         Code::SignEcdsa => sign_ecdsa(state, &command.data),
         Code::SignEddsa => sign_eddsa(state, &command.data),
         Code::GetStorageInfo => get_storage_info(),
+        Code::UnwrapData => unwrap_data(state, &command.data),
+        Code::WrapData => wrap_data(state, &command.data),
         Code::VerifyHmac => verify_hmac(state, &command.data),
         #[cfg(feature = "rsa")]
         Code::SignPss => sign_pss(state, &command.data),
@@ -252,6 +261,52 @@ fn delete_object(state: &mut State, cmd_data: &[u8]) -> response::Message {
     } else {
         debug!("no such object ID: {:?}", command.object_id);
         device::ErrorKind::ObjectNotFound.into()
+    }
+}
+
+/// Compute the X coordinate of an ECDH shared point
+#[cfg(feature = "untested")]
+fn derive_ecdh(state: &State, cmd_data: &[u8]) -> response::Message {
+    use ::ecdsa::elliptic_curve::point::AffineCoordinates;
+
+    let DeriveEcdhCommand { key_id, public_key } =
+        deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::DeriveEcdh: {e:?}"));
+
+    let Some(obj) = state.objects.get(key_id, object::Type::AsymmetricKey) else {
+        debug!("no such object ID: {key_id:?}");
+        return device::ErrorKind::ObjectNotFound.into();
+    };
+
+    macro_rules! derive {
+        ($curve:ident, $secret_key:expr) => {
+            $curve::PublicKey::from_sec1_bytes(public_key.as_slice())
+                .ok()
+                .map(|public_key| {
+                    let shared =
+                        public_key.to_projective() * *$secret_key.to_nonzero_scalar().as_ref();
+                    shared.to_affine().x().to_vec()
+                })
+        };
+    }
+
+    let shared_secret = match &obj.payload {
+        Payload::EcdsaNistP256(secret_key) => derive!(p256, secret_key),
+        Payload::EcdsaNistP384(secret_key) => derive!(p384, secret_key),
+        Payload::EcdsaNistP521(secret_key) => derive!(p521, secret_key),
+        Payload::EcdsaSecp256k1(secret_key) => derive!(k256, secret_key),
+        _ => {
+            debug!("not an EC key: {:?}", obj.algorithm());
+            return device::ErrorKind::InvalidCommand.into();
+        }
+    };
+
+    match shared_secret {
+        // The response is a bare byte string, so it can be parsed as one
+        Some(x) => DeriveEcdhResponse(deserialize(&x).unwrap()).serialize(),
+        None => {
+            debug!("public key is not a point on the key's curve");
+            device::ErrorKind::InvalidData.into()
+        }
     }
 }
 
@@ -591,6 +646,19 @@ fn get_storage_info() -> response::Message {
     GetStorageInfoResponse(info).serialize()
 }
 
+/// Get a certificate template stored in the HSM
+fn get_template(state: &State, cmd_data: &[u8]) -> response::Message {
+    let command: GetTemplateCommand =
+        deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::GetTemplate: {e:?}"));
+
+    if let Some(obj) = state.objects.get(command.object_id, object::Type::Template) {
+        GetTemplateResponse(obj.payload.to_bytes()).serialize()
+    } else {
+        debug!("no such template ID: {:?}", command.object_id);
+        device::ErrorKind::ObjectNotFound.into()
+    }
+}
+
 /// Import an object encrypted under a wrap key into the HSM
 fn import_wrapped(state: &mut State, cmd_data: &[u8]) -> response::Message {
     let ImportWrappedCommand {
@@ -803,6 +871,56 @@ fn put_option(state: &mut State, cmd_data: &[u8]) -> response::Message {
     PutOptionResponse {}.serialize()
 }
 
+/// Put an existing Yubico OTP AEAD key into the HSM
+fn put_otp_aead_key(state: &mut State, cmd_data: &[u8]) -> response::Message {
+    let PutOtpAeadKeyCommand {
+        params,
+        nonce_id,
+        data,
+    } = deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::PutOtpAead: {e:?}"));
+
+    match params.algorithm.otp() {
+        Some(algorithm) if algorithm.key_len() == data.len() => (),
+        Some(_) => return device::ErrorKind::WrongLength.into(),
+        None => return device::ErrorKind::InvalidData.into(),
+    }
+
+    state.objects.put(
+        params.id,
+        object::Type::OtpAeadKey,
+        params.algorithm,
+        params.label,
+        params.capabilities,
+        Capability::default(),
+        params.domains,
+        &[nonce_id.0.as_slice(), &data].concat(),
+    );
+
+    PutOtpAeadKeyResponse { key_id: params.id }.serialize()
+}
+
+/// Put a certificate template into the HSM
+fn put_template(state: &mut State, cmd_data: &[u8]) -> response::Message {
+    let PutTemplateCommand { params, data } =
+        deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::PutTemplate: {e:?}"));
+
+    state.objects.put(
+        params.id,
+        object::Type::Template,
+        params.algorithm,
+        params.label,
+        params.capabilities,
+        Capability::default(),
+        params.domains,
+        &data,
+    );
+
+    PutTemplateResponse {
+        object_id: params.id,
+    }
+    .serialize()
+}
+
 /// Put an existing symmetric key into the HSM
 fn put_symmetric_key(state: &mut State, cmd_data: &[u8]) -> response::Message {
     let PutSymmetricKeyCommand { params, data } = deserialize(cmd_data)
@@ -854,6 +972,15 @@ fn reset_device(state: &mut State, session_id: session::Id) -> Vec<u8> {
 
     state.reset();
     response
+}
+
+/// Mark log entries as consumed. The MockHsm has no log, so this only checks
+/// that the command parses.
+fn set_log_index(cmd_data: &[u8]) -> response::Message {
+    let _: SetLogIndexCommand =
+        deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::SetLogIndex: {e:?}"));
+
+    SetLogIndexResponse {}.serialize()
 }
 
 /// Sign a message using the ECDSA signature algorithm
@@ -1357,5 +1484,44 @@ fn sign_attestation_certificate(state: &State, cmd_data: &[u8]) -> response::Mes
     } else {
         debug!("no such object ID: {:?}", command.key_id);
         device::ErrorKind::ObjectNotFound.into()
+    }
+}
+
+/// Encrypt data under a wrap key
+fn wrap_data(state: &State, cmd_data: &[u8]) -> response::Message {
+    let WrapDataCommand {
+        wrap_key_id,
+        plaintext,
+    } = deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::WrapData: {e:?}"));
+
+    match state.objects.wrap_data(wrap_key_id, &plaintext) {
+        Ok(message) => WrapDataResponse(message).serialize(),
+        Err(e) => wrap_data_error(e),
+    }
+}
+
+/// Decrypt data encrypted under a wrap key
+fn unwrap_data(state: &State, cmd_data: &[u8]) -> response::Message {
+    let UnwrapDataCommand {
+        wrap_key_id,
+        nonce,
+        ciphertext,
+    } = deserialize(cmd_data).unwrap_or_else(|e| panic!("error parsing Code::UnwrapData: {e:?}"));
+
+    match state
+        .objects
+        .unwrap_data(wrap_key_id, wrap::Message { nonce, ciphertext })
+    {
+        Ok(plaintext) => UnwrapDataResponse(plaintext).serialize(),
+        Err(e) => wrap_data_error(e),
+    }
+}
+
+/// Convert an error wrapping or unwrapping data to a device error
+fn wrap_data_error(error: super::Error) -> response::Message {
+    debug!("error wrapping/unwrapping data: {error}");
+    match error.kind() {
+        ErrorKind::ObjectNotFound => device::ErrorKind::ObjectNotFound.into(),
+        _ => device::ErrorKind::InvalidData.into(),
     }
 }
