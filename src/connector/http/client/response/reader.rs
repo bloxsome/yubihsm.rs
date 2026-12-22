@@ -59,7 +59,7 @@ impl Reader {
 
     /// Fill the internal buffer with data from the socket
     fn fill_buffer(&mut self, readable: &mut dyn Read) -> Result<usize, Error> {
-        let nbytes = readable.read(self.buffer.as_mut())?;
+        let nbytes = readable.read(&mut self.buffer[self.pos..])?;
         self.pos += nbytes;
 
         // See: https://doc.rust-lang.org/src/std/io/mod.rs.html#571
@@ -161,5 +161,37 @@ impl Reader {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::VecDeque, io};
+
+    /// Returns one segment per `read`, the way a TCP socket may
+    struct Segments(VecDeque<Vec<u8>>);
+
+    impl Read for Segments {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let segment = self.0.pop_front().unwrap_or_default();
+            buf[..segment.len()].copy_from_slice(&segment);
+            Ok(segment.len())
+        }
+    }
+
+    /// TCP may split a response anywhere, so every split must give the same body.
+    #[test]
+    fn response_split_across_reads() {
+        let response = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+
+        for split in 1..response.len() {
+            let (first, second) = response.split_at(split);
+            let mut segments = Segments([first.to_vec(), second.to_vec()].into());
+            let body = Reader::new(&mut segments)
+                .unwrap_or_else(|e| panic!("split at byte {split}: {e}"))
+                .into_body();
+            assert_eq!(body.into_vec(), b"hello", "split at byte {split}");
+        }
     }
 }
