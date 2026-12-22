@@ -18,7 +18,7 @@ const DEFAULT_TIMEOUT_MS: u64 = 20000;
 
 /// Options when building a `Connection`
 pub struct ConnectionOptions {
-    timeout: Duration,
+    pub timeout: Duration,
 }
 
 impl Default for ConnectionOptions {
