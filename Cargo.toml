@@ -110,3 +110,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 name = "connector_http_server"
 required-features = ["http-server", "usb"]
 
+[[example]]
+name = "mockhsm_http_server"
+required-features = ["http-server", "mockhsm"]

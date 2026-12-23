@@ -1,0 +1,38 @@
+# Run the tests against a physical YubiHSM 2, without changing what's on it.
+#
+# This needs a self-hosted runner with the label `yubihsm`, which has a device
+# connected via USB. See "Testing" in README.md.
+#
+# Only ever start this manually: running it for pull requests would let anyone
+# who opens one run code on the self-hosted runner.
+name: Hardware tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      serial:
+        description: Serial number of the YubiHSM 2 to test
+        required: true
+      auth_key_id:
+        description: Authentication key ID, if not using the default (needs the secret YUBIHSM_TEST_PASSWORD)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency: hardware-tests
+
+jobs:
+  test:
+    runs-on: [self-hosted, yubihsm]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - run: cargo test --no-fail-fast --features=usb,rsa,secp256k1,untested
+        env:
+          YUBIHSM_TEST_SERIAL: ${{ inputs.serial }}
+          YUBIHSM_TEST_AUTH_KEY_ID: ${{ inputs.auth_key_id }}
+          YUBIHSM_TEST_PASSWORD: ${{ secrets.YUBIHSM_TEST_PASSWORD }}

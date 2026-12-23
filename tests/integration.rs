@@ -1,8 +1,17 @@
 //! Integration tests (using live YubiHSM 2 or MockHsm)
 
 use once_cell::sync::Lazy;
-use std::sync::{Mutex, MutexGuard};
-use yubihsm::{asymmetric, device, object, Capability, Client, Connector, Domain};
+use std::{
+    ops::{Deref, RangeInclusive},
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+use yubihsm::{
+    asymmetric, client, device, object, Capability, Client, Connector, Credentials, Domain,
+};
+
+/// Support for testing physical devices
+#[cfg(not(feature = "mockhsm"))]
+mod hardware;
 
 /// Integration tests for individual YubiHSM 2 commands
 mod command;
@@ -26,16 +35,21 @@ mod session;
 /// Cryptographic test vectors taken from standards documents
 mod test_vectors;
 
+/// IDs of the objects which tests create and delete. These are high to avoid
+/// those which are likely to be in use on a physical device.
+const TEST_IDS: RangeInclusive<object::Id> = 60000..=60999;
+
 /// Key ID to use for testing keygen/signing
-const TEST_KEY_ID: object::Id = 100;
+const TEST_KEY_ID: object::Id = 60100;
 
 /// Key ID to use as a keywrapping subject
-const TEST_EXPORTED_KEY_ID: object::Id = 101;
+const TEST_EXPORTED_KEY_ID: object::Id = 60101;
 
 /// Label to use for the test key
 const TEST_KEY_LABEL: &str = "yubihsm.rs test key";
 
 /// Label for the default auth key
+#[cfg(feature = "mockhsm")]
 const DEFAULT_AUTHENTICATION_KEY_LABEL: &str = "DEFAULT AUTHKEY CHANGE THIS ASAP";
 
 /// Label to use for the exported test
@@ -50,57 +64,91 @@ const TEST_MESSAGE: &[u8] = b"The YubiHSM 2 is a simple, affordable, and secure 
 /// Size of a NIST P-256 public key
 pub const EC_P256_PUBLIC_KEY_SIZE: usize = 64;
 
-static HSM_CONNECTOR: Lazy<Connector> = Lazy::new(create_hsm_connector);
-
+#[cfg(feature = "mockhsm")]
 static HSM_CLIENT: Lazy<Mutex<Client>> = Lazy::new(|| {
-    Mutex::new(Client::open(HSM_CONNECTOR.clone(), Default::default(), true).unwrap())
+    Mutex::new(Client::open(create_mockhsm_connector(), Default::default(), true).unwrap())
 });
 
-/// Create a `yubihsm::Client` to run the test suite against
-pub fn get_hsm_client() -> MutexGuard<'static, Client> {
-    HSM_CLIENT.lock().unwrap()
+#[cfg(not(feature = "mockhsm"))]
+static HSM_CLIENT: Lazy<Mutex<Client>> = Lazy::new(|| Mutex::new(hardware::open()));
+
+/// Exclusive access to the HSM for the duration of a test. Dropping this
+/// deletes the objects which the test created.
+pub struct TestClient(MutexGuard<'static, Client>);
+
+impl Deref for TestClient {
+    type Target = Client;
+
+    fn deref(&self) -> &Client {
+        &self.0
+    }
 }
 
-/// Create a `yubihsm::Connector` for accessing the HSM
+impl Drop for TestClient {
+    fn drop(&mut self) {
+        let result = delete_test_objects(&self.0);
+
+        // Panicking while already doing so would abort the other tests
+        if std::thread::panicking() {
+            if let Err(err) = result {
+                eprintln!("error deleting test objects: {err}");
+            }
+        } else {
+            result.unwrap_or_else(|err| panic!("error deleting test objects: {err}"));
+        }
+    }
+}
+
+/// Delete all objects which have IDs in `TEST_IDS`
+fn delete_test_objects(client: &Client) -> Result<(), client::Error> {
+    for object in client.list_objects(&[])? {
+        if TEST_IDS.contains(&object.object_id) {
+            client.delete_object(object.object_id, object.object_type)?;
+        } else {
+            // Make sure tests don't use other IDs, as those may be in use on
+            // physical devices. MockHsm starts with only built-in objects.
+            #[cfg(feature = "mockhsm")]
+            assert!(
+                object.object_id <= yubihsm::authentication::DEFAULT_AUTHENTICATION_KEY_ID,
+                "test created an object outside of `TEST_IDS`: {object:?}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Get the `yubihsm::Client` to run the test suite against: a MockHsm if the
+/// `mockhsm` feature is enabled, or otherwise a physical device
+pub fn get_hsm_client() -> TestClient {
+    // A failed test poisons the mutex. Don't let that fail the others.
+    TestClient(HSM_CLIENT.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Get a `yubihsm::Connector`, for tests which open their own sessions.
 ///
-/// Connector is selected by preference based on cargo features.
-/// The preference order is:
-///
-/// 1. `mockhsm`
-/// 2. `usb`
-/// 3. `http`
-///
-/// Panics if none of the above features are enabled
-#[allow(unreachable_code)]
-pub fn create_hsm_connector() -> Connector {
-    // MockHSM has highest priority when testing
+/// This is a new MockHsm if the `mockhsm` feature is enabled. There's only one
+/// physical device though, so the tests must also hold the returned client to
+/// prevent others from using it.
+pub fn get_hsm_connector() -> (TestClient, Connector) {
+    let client = get_hsm_client();
+
     #[cfg(feature = "mockhsm")]
-    return create_mockhsm_connector();
+    let connector = create_mockhsm_connector();
 
-    // USB has second highest priority when testing
-    #[cfg(feature = "usb")]
-    return create_usb_connector();
+    #[cfg(not(feature = "mockhsm"))]
+    let connector = client.connector().clone();
 
-    // HTTP has lowest priority when testing
-    #[cfg(feature = "http")]
-    return create_http_connector();
-
-    panic!(
-        "No connector features enabled! Enable one of these cargo features: \
-         http, usb, mockhsm"
-    );
+    (client, connector)
 }
 
-/// Connect to the HSM via HTTP using `yubihsm-connector`
-#[cfg(feature = "http")]
-pub fn create_http_connector() -> Connector {
-    Connector::http(&Default::default())
-}
+/// Get the credentials for opening a session with the HSM
+pub fn get_hsm_credentials() -> Credentials {
+    #[cfg(feature = "mockhsm")]
+    return Credentials::default();
 
-/// Connect to the HSM via USB
-#[cfg(feature = "usb")]
-pub fn create_usb_connector() -> Connector {
-    Connector::usb(&Default::default())
+    #[cfg(not(feature = "mockhsm"))]
+    return hardware::credentials();
 }
 
 /// Create a mock HSM for testing in situations where a hardware device is
