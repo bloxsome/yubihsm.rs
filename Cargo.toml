@@ -106,10 +106,12 @@ usb = ["rusb"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+# The tests create and delete objects, so only ever run them against MockHsm
+[[test]]
+name = "integration"
+required-features = ["mockhsm"]
+
 [[example]]
 name = "connector_http_server"
 required-features = ["http-server", "usb"]
 
-[[example]]
-name = "mockhsm_http_server"
-required-features = ["http-server", "mockhsm"]
