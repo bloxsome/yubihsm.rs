@@ -1,6 +1,6 @@
 use yubihsm::{authentication, object, Capability};
 
-use crate::{clear_test_key_slot, TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL, TEST_MESSAGE};
+use crate::{clear_test_key_slot, TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL};
 
 /// Put a new authentication key into the `YubiHSM`
 #[test]
@@ -12,7 +12,7 @@ fn put_authentication_key() {
 
     clear_test_key_slot(&client, object::Type::AuthenticationKey);
 
-    let new_authentication_key = authentication::Key::derive_from_password(TEST_MESSAGE);
+    let new_authentication_key = authentication::Key::random();
 
     let key_id = client
         .put_authentication_key(

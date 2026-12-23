@@ -1,18 +1,19 @@
-use std::sync::MutexGuard;
-use yubihsm::{authentication, object, Capability, Client, Connector};
+use once_cell::sync::Lazy;
+use yubihsm::{authentication, object, Capability, Connector, Credentials};
 
-use crate::{TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL};
+use crate::{TestClient, TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL};
 
-const OLD_PASSWORD: &[u8] = b"original password";
-const NEW_PASSWORD: &[u8] = b"replacement password";
+// These are random as they briefly have full access to the HSM
+static OLD_KEY: Lazy<authentication::Key> = Lazy::new(authentication::Key::random);
+static NEW_KEY: Lazy<authentication::Key> = Lazy::new(authentication::Key::random);
 
 /// Provision an authentication key at `TEST_KEY_ID`, using the default admin
-/// credentials, and return a connector for the HSM along with the guard to hold
+/// credentials, and return a connector for the HSM along with the client to hold
 /// while using it.
-fn provision() -> (MutexGuard<'static, Client>, Connector) {
-    let (guard, connector) = crate::get_hsm_connector();
+fn provision() -> (TestClient, Connector) {
+    let (client, connector) = crate::get_hsm_connector();
 
-    let admin = yubihsm::Client::open(connector.clone(), Default::default(), true)
+    let admin = yubihsm::Client::open(connector.clone(), crate::get_hsm_credentials(), true)
         .unwrap_or_else(|err| panic!("error opening admin session: {err}"));
 
     crate::clear_test_key_slot(&admin, object::Type::AuthenticationKey);
@@ -26,33 +27,29 @@ fn provision() -> (MutexGuard<'static, Client>, Connector) {
             Capability::all(),
             Capability::all(),
             authentication::Algorithm::YubicoAes,
-            authentication::Key::derive_from_password(OLD_PASSWORD),
+            OLD_KEY.clone(),
         )
         .unwrap_or_else(|err| panic!("error putting auth key: {err}"));
 
-    (guard, connector)
+    (client, connector)
 }
 
 /// Changing the key that established the current session replaces its key
 /// material and preserves all of its metadata.
 #[test]
 fn change_authentication_key() {
-    let (_guard, connector) = provision();
+    let (_client, connector) = provision();
     let algorithm = authentication::Algorithm::YubicoAes;
 
     let mut client = yubihsm::Client::open(
         connector.clone(),
-        yubihsm::Credentials::from_password(TEST_KEY_ID, OLD_PASSWORD),
+        Credentials::new(TEST_KEY_ID, OLD_KEY.clone()),
         true,
     )
     .unwrap_or_else(|err| panic!("error opening session with original key: {err}"));
 
     let changed_id = client
-        .change_authentication_key(
-            TEST_KEY_ID,
-            algorithm,
-            authentication::Key::derive_from_password(NEW_PASSWORD),
-        )
+        .change_authentication_key(TEST_KEY_ID, algorithm, NEW_KEY.clone())
         .unwrap_or_else(|err| panic!("error changing auth key: {err}"));
 
     assert_eq!(changed_id, TEST_KEY_ID);
@@ -77,11 +74,11 @@ fn change_authentication_key() {
 /// still pass the metadata assertions above.
 #[test]
 fn change_authentication_key_replaces_key_material() {
-    let (_guard, connector) = provision();
+    let (_client, connector) = provision();
 
     let mut client = yubihsm::Client::open(
         connector.clone(),
-        yubihsm::Credentials::from_password(TEST_KEY_ID, OLD_PASSWORD),
+        Credentials::new(TEST_KEY_ID, OLD_KEY.clone()),
         true,
     )
     .unwrap_or_else(|err| panic!("error opening session with original key: {err}"));
@@ -90,14 +87,14 @@ fn change_authentication_key_replaces_key_material() {
         .change_authentication_key(
             TEST_KEY_ID,
             authentication::Algorithm::YubicoAes,
-            authentication::Key::derive_from_password(NEW_PASSWORD),
+            NEW_KEY.clone(),
         )
         .unwrap_or_else(|err| panic!("error changing auth key: {err}"));
 
     // The new key must authenticate.
     yubihsm::Client::open(
         connector.clone(),
-        yubihsm::Credentials::from_password(TEST_KEY_ID, NEW_PASSWORD),
+        Credentials::new(TEST_KEY_ID, NEW_KEY.clone()),
         true,
     )
     .unwrap_or_else(|err| panic!("new key should authenticate, got: {err}"));
@@ -106,7 +103,7 @@ fn change_authentication_key_replaces_key_material() {
     assert!(
         yubihsm::Client::open(
             connector.clone(),
-            yubihsm::Credentials::from_password(TEST_KEY_ID, OLD_PASSWORD),
+            Credentials::new(TEST_KEY_ID, OLD_KEY.clone()),
             true,
         )
         .is_err(),
@@ -118,10 +115,10 @@ fn change_authentication_key_replaces_key_material() {
 /// current session. Attempting to change any other key is rejected.
 #[test]
 fn change_authentication_key_rejects_other_keys() {
-    let (_guard, connector) = provision();
+    let (_client, connector) = provision();
 
     // Authenticated as the default admin key, not as `TEST_KEY_ID`.
-    let mut admin = yubihsm::Client::open(connector.clone(), Default::default(), true)
+    let mut admin = yubihsm::Client::open(connector.clone(), crate::get_hsm_credentials(), true)
         .unwrap_or_else(|err| panic!("error opening admin session: {err}"));
 
     assert!(
@@ -129,16 +126,16 @@ fn change_authentication_key_rejects_other_keys() {
             .change_authentication_key(
                 TEST_KEY_ID,
                 authentication::Algorithm::YubicoAes,
-                authentication::Key::derive_from_password(NEW_PASSWORD),
+                NEW_KEY.clone(),
             )
             .is_err(),
         "changing an authentication key other than the session's must be rejected"
     );
 
-    // The untouched key must still authenticate with its original password.
+    // The untouched key must still authenticate with its original key.
     yubihsm::Client::open(
         connector.clone(),
-        yubihsm::Credentials::from_password(TEST_KEY_ID, OLD_PASSWORD),
+        Credentials::new(TEST_KEY_ID, OLD_KEY.clone()),
         true,
     )
     .unwrap_or_else(|err| panic!("untouched key should still authenticate, got: {err}"));

@@ -127,20 +127,27 @@ The [integration test] suite can run against either:
 
 ### Physical device
 
-**THESE TESTS ERASE THE DEVICE, INCLUDING A FACTORY RESET. DO NOT RUN THEM
-AGAINST A YUBIHSM2 WHICH CONTAINS KEYS YOU CARE ABOUT.**
+These tests leave the keys and settings on the device alone. They only create
+objects with IDs from 60000 to 60999, and delete them again after each test. They
+refuse to start if:
 
-To prevent accidents, they only run against the device whose serial number is in
-the `YUBIHSM_TEST_SERIAL` environment variable. The device should be in the
-default factory state. To reset it to this state, either use the
-[yubihsm-shell reset] command or press on the YubiHSM2 for 10 seconds
-immediately after inserting it.
+- any object already has such an ID
+- forced auditing is on, as the tests would fill the audit log
+- the serial number of the device isn't the one in `YUBIHSM_TEST_SERIAL`
+
+They do add entries to the audit log, and their temporary keys (in domain 1) can
+be used by others with access to the device while the tests are running. If a run
+is interrupted, it may leave some of its objects behind.
 
 To test via USB:
 
 ```text
 YUBIHSM_TEST_SERIAL=<serial number> cargo test --no-fail-fast --features=usb,rsa,secp256k1,untested
 ```
+
+This uses the default authentication key and password. To use others, set both
+`YUBIHSM_TEST_AUTH_KEY_ID` and `YUBIHSM_TEST_PASSWORD`. The key needs all of the
+capabilities, including delegated ones, which the tests give their own keys.
 
 To test via HTTP, start **yubihsm-connector** from the [YubiHSM2 SDK], listening
 on localhost on the default port of 12345, and leave out the `usb` feature.
@@ -198,7 +205,6 @@ See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
 [integration test]:  https://github.com/iqlusioninc/yubihsm.rs/blob/main/tests/integration.rs
 [MockHSM]: https://docs.rs/yubihsm/latest/yubihsm/connector/struct.Connector.html#method.mockhsm
 [YubiHSM2 SDK]: https://developers.yubico.com/YubiHSM2/Releases/
-[yubihsm-shell reset]: https://developers.yubico.com/YubiHSM2/Commands/Reset_Device.html
 
 [//]: # (YubiHSM2 commands)
 

@@ -4,8 +4,11 @@ use crate::{
 };
 use yubihsm::{asymmetric, object, rsa, ssh, Capability};
 
-/// ID of the CA key, which must be in the template's allowlist
-const CA_KEY_ID: object::Id = 5;
+/// ID of the CA key
+const CA_KEY_ID: object::Id = 60005;
+
+/// Offset in the template of the last ID in its allowlist of CA keys
+const ALLOWLIST_OFFSET: usize = 274;
 
 /// Sign the certificate in Yubico's example, comparing the result with theirs.
 /// MockHsm doesn't implement this command.
@@ -26,6 +29,11 @@ fn sign_ssh_certificate_test() {
         )
         .unwrap_or_else(|err| panic!("error putting CA key: {err}"));
 
+    // Allow the ID used here instead of those in the example
+    let mut template = SSH_TEMPLATE.to_vec();
+    assert_eq!(template[ALLOWLIST_OFFSET..][..2], [0x00, 0x3a]);
+    template[ALLOWLIST_OFFSET..][..2].copy_from_slice(&CA_KEY_ID.to_be_bytes());
+
     crate::clear_test_key_slot(&client, object::Type::Template);
     client
         .put_template(
@@ -33,7 +41,7 @@ fn sign_ssh_certificate_test() {
             TEST_KEY_LABEL.parse().unwrap(),
             TEST_DOMAINS,
             capabilities,
-            ssh::Template::from_bytes(SSH_TEMPLATE),
+            ssh::Template::from_bytes(template),
         )
         .unwrap_or_else(|err| panic!("error putting template: {err}"));
 
