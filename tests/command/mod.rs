@@ -31,5 +31,7 @@ pub mod sign_attestation_certificate;
 #[cfg(not(feature = "mockhsm"))]
 pub mod sign_ecdsa;
 pub mod sign_eddsa;
+#[cfg(all(feature = "untested", not(feature = "mockhsm")))]
+pub mod sign_ssh_certificate;
 pub mod verify_hmac;
 pub mod wrap_data;

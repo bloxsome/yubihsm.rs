@@ -1,8 +1,12 @@
 //! Integration tests (using live YubiHSM 2 or MockHsm)
 
 use once_cell::sync::Lazy;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use yubihsm::{asymmetric, device, object, Capability, Client, Connector, Domain};
+
+/// Support for testing physical devices
+#[cfg(not(feature = "mockhsm"))]
+mod hardware;
 
 /// Integration tests for individual YubiHSM 2 commands
 mod command;
@@ -50,57 +54,40 @@ const TEST_MESSAGE: &[u8] = b"The YubiHSM 2 is a simple, affordable, and secure 
 /// Size of a NIST P-256 public key
 pub const EC_P256_PUBLIC_KEY_SIZE: usize = 64;
 
-static HSM_CONNECTOR: Lazy<Connector> = Lazy::new(create_hsm_connector);
-
+#[cfg(feature = "mockhsm")]
 static HSM_CLIENT: Lazy<Mutex<Client>> = Lazy::new(|| {
-    Mutex::new(Client::open(HSM_CONNECTOR.clone(), Default::default(), true).unwrap())
+    Mutex::new(Client::open(create_mockhsm_connector(), Default::default(), true).unwrap())
 });
 
-/// Create a `yubihsm::Client` to run the test suite against
+#[cfg(not(feature = "mockhsm"))]
+static HSM_CLIENT: Lazy<Mutex<Client>> = Lazy::new(|| {
+    let client = hardware::open();
+    hardware::delete_all_objects(&client);
+    Mutex::new(client)
+});
+
+/// Get the `yubihsm::Client` to run the test suite against: a MockHsm if the
+/// `mockhsm` feature is enabled, or otherwise a physical device
 pub fn get_hsm_client() -> MutexGuard<'static, Client> {
-    HSM_CLIENT.lock().unwrap()
+    // A failed test poisons the mutex. Don't let that fail the others.
+    HSM_CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Create a `yubihsm::Connector` for accessing the HSM
+/// Get a `yubihsm::Connector`, for tests which open their own sessions.
 ///
-/// Connector is selected by preference based on cargo features.
-/// The preference order is:
-///
-/// 1. `mockhsm`
-/// 2. `usb`
-/// 3. `http`
-///
-/// Panics if none of the above features are enabled
-#[allow(unreachable_code)]
-pub fn create_hsm_connector() -> Connector {
-    // MockHSM has highest priority when testing
+/// This is a new MockHsm if the `mockhsm` feature is enabled. There's only one
+/// physical device though, so the tests must also hold the returned guard to
+/// prevent others from using it.
+pub fn get_hsm_connector() -> (MutexGuard<'static, Client>, Connector) {
+    let client = get_hsm_client();
+
     #[cfg(feature = "mockhsm")]
-    return create_mockhsm_connector();
+    let connector = create_mockhsm_connector();
 
-    // USB has second highest priority when testing
-    #[cfg(feature = "usb")]
-    return create_usb_connector();
+    #[cfg(not(feature = "mockhsm"))]
+    let connector = client.connector().clone();
 
-    // HTTP has lowest priority when testing
-    #[cfg(feature = "http")]
-    return create_http_connector();
-
-    panic!(
-        "No connector features enabled! Enable one of these cargo features: \
-         http, usb, mockhsm"
-    );
-}
-
-/// Connect to the HSM via HTTP using `yubihsm-connector`
-#[cfg(feature = "http")]
-pub fn create_http_connector() -> Connector {
-    Connector::http(&Default::default())
-}
-
-/// Connect to the HSM via USB
-#[cfg(feature = "usb")]
-pub fn create_usb_connector() -> Connector {
-    Connector::usb(&Default::default())
+    (client, connector)
 }
 
 /// Create a mock HSM for testing in situations where a hardware device is

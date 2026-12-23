@@ -143,6 +143,7 @@ fn opaque_certificate_round_trips_the_algorithm() {
     .expect("building an opaque certificate plaintext");
 
     // The reader only yields a value when the object algorithm matches.
+    #[cfg(feature = "x509-cert")]
     assert!(
         plaintext.opaque_certificate().is_some(),
         "an X509Certificate opaque must be reachable via opaque_certificate()"

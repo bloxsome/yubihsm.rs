@@ -120,43 +120,43 @@ without this feature and do not require the RustCrypto `rsa` crate.
 
 ## Testing
 
-This crate allows you to run the [integration test] suite in three different ways:
+The [integration test] suite can run against either:
 
-- Live testing against a real YubiHSM2 device:
-  - via HTTP
-  - via USB
-- simulated testing using [MockHSM] which implements some YubiHSM2 functionality
+- a physical YubiHSM2 device, via USB or HTTP
+- [MockHSM], which simulates some YubiHSM2 functionality
 
-### `cargo test`: test YubiHSM2 live over HTTP via `yubihsm-connector`
+### Physical device
 
-This mode assumes you have a YubiHSM2 hardware device, have downloaded the
-[YubiHSM2 SDK] for your platform, and are running a **yubihsm-connector**
-process listening on localhost on the default port of 12345.
+**THESE TESTS ERASE THE DEVICE, INCLUDING A FACTORY RESET. DO NOT RUN THEM
+AGAINST A YUBIHSM2 WHICH CONTAINS KEYS YOU CARE ABOUT.**
 
-The YubiHSM2 device should be in the default factory state. To reset it to this
-state, either use the [yubihsm-shell reset] command or press on the YubiHSM2 for
-10 seconds immediately after inserting it.
+To prevent accidents, they only run against the device whose serial number is in
+the `YUBIHSM_TEST_SERIAL` environment variable. The device should be in the
+default factory state. To reset it to this state, either use the
+[yubihsm-shell reset] command or press on the YubiHSM2 for 10 seconds
+immediately after inserting it.
 
-You can confirm the tests are running live against the YubiHSM2 by the LED
-blinking rapidly for 1 second.
+To test via USB:
 
-**NOTE THAT THESE TESTS ARE DESTRUCTIVE: DO NOT RUN THEM AGAINST A YUBIHSM2
-WHICH CONTAINS KEYS YOU CARE ABOUT**
+```text
+YUBIHSM_TEST_SERIAL=<serial number> cargo test --no-fail-fast --features=usb,rsa,secp256k1,untested
+```
 
-### `cargo test --features=usb`: test YubiHSM2 live via USB
+To test via HTTP, start **yubihsm-connector** from the [YubiHSM2 SDK], listening
+on localhost on the default port of 12345, and leave out the `usb` feature.
 
-Adding the `usb` cargo feature builds in USB connector support in addition to
-HTTP connector, and also runs the test suite live via USB rather than using
-the `yubihsm-connector` process.
-
-**ALSO NOTE THAT THESE TESTS ARE DESTRUCTIVE: DO NOT RUN THEM AGAINST A
-YUBIHSM2 WHICH CONTAINS KEYS YOU CARE ABOUT**
+The "Hardware tests" GitHub Actions workflow does the same via USB. It's started
+manually, and needs a [self-hosted runner] with the label `yubihsm` and a device
+connected to it.
 
 ### `cargo test --features=mockhsm`: simulated tests against a mock HSM
 
 This mode is useful for when you don't have access to physical YubiHSM2
 hardware, such as CI environments. Add the `rsa` feature to exercise MockHSM's
 software RSA implementation.
+
+CI also runs the tests for physical devices against a MockHSM served over HTTP
+by `examples/mockhsm_http_server.rs`, to check that the tests themselves work.
 
 ## License
 
@@ -191,6 +191,7 @@ See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
 [rusb]: https://github.com/a1ien/rusb
 [thinks it's awesome]: https://twitter.com/Yubico/status/971186516796915712
 [yubikey-piv.rs]: https://github.com/iqlusioninc/yubikey-piv.rs
+[self-hosted runner]: https://docs.github.com/en/actions/hosting-your-own-runners
 [YubiHSM2 commands]: https://developers.yubico.com/YubiHSM2/Commands/
 [Serde-based message parser]: https://github.com/iqlusioninc/yubihsm.rs/tree/main/src/serialization
 [commands]: https://github.com/iqlusioninc/yubihsm.rs/tree/main/src/command
