@@ -51,27 +51,6 @@ jobs:
       - name: Test with RSA
         run: cargo test --features=http-server,mockhsm,rsa,secp256k1,untested
 
-  # Check that the tests for physical devices (see hardware.yml) work, by
-  # running them against a MockHsm served over HTTP
-  hardware-test-harness:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-      - name: Build tests which connect via USB
-        run: cargo test --no-run --features=usb,rsa,secp256k1,untested
-      - name: Build MockHsm server
-        run: cargo build --example mockhsm_http_server --features=http-server,mockhsm,rsa,untested
-      - name: Test via HTTP
-        run: |
-          target/debug/examples/mockhsm_http_server &
-          # MockHsm doesn't implement signing SSH certificates
-          cargo test --features=rsa,secp256k1,untested -- --skip sign_ssh_certificate_test
-        env:
-          YUBIHSM_TEST_SERIAL: "0123456789" # MockHsm's serial number
-
   rustfmt:
     runs-on: ubuntu-latest
     steps:

@@ -51,7 +51,9 @@ fn force_audit_option_test() {
     }
 }
 
-/// Configure the FIPS option
+/// Configure the FIPS option. Only run against MockHsm, as changing this
+/// setting on a real device affects which algorithms it allows.
+#[cfg(feature = "mockhsm")]
 #[test]
 fn fips_option_test() {
     use yubihsm::Client;

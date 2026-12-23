@@ -1,7 +1,7 @@
 //! RSA (Rivest–Shamir–Adleman) asymmetric cryptosystem tests
 
 use crate::{
-    clear_test_key_slot, test_vectors::AESCCM_TEST_VECTORS, TestClient, TEST_DOMAINS, TEST_KEY_ID,
+    clear_test_key_slot, test_vectors::AESCCM_TEST_VECTORS, TEST_DOMAINS, TEST_KEY_ID,
     TEST_KEY_LABEL,
 };
 use ::rsa::{pkcs8::DecodePrivateKey, traits::PrivateKeyParts};
@@ -40,10 +40,10 @@ fn rsa_put_asymmetric_key() {
     bytes.extend_from_slice(&primes[1].to_be_bytes());
 
     let client = crate::get_hsm_client();
-    let _ = client.delete_object(60223, object::Type::AsymmetricKey);
+    let _ = client.delete_object(223, object::Type::AsymmetricKey);
     let id = client
         .put_asymmetric_key(
-            60223,
+            223,
             TEST_SIGNING_KEY_LABEL
                 .parse()
                 .expect("TEST_SIGNING_KEY_LABEL to be shorter than or equal to 40 bytes"),
@@ -66,7 +66,7 @@ fn rsa_import_export_wrapped_key() {
     let algorithm = wrap::Algorithm::Aes128Ccm;
     let capabilities = Capability::EXPORT_WRAPPED | Capability::IMPORT_WRAPPED;
     let delegated_capabilities = Capability::all();
-    let asymmetric_key_id = 60224;
+    let asymmetric_key_id = 224;
 
     let plaintext = wrap::Plaintext::from_rsa(
         algorithm,
@@ -140,24 +140,22 @@ const TEST_MESSAGE: &[u8] =
     b"RSA (Rivest-Shamir-Adleman) is a public-key cryptosystem, one of the oldest, \
       that is widely used for secure data transmission.";
 
-fn create_pss_signer<S>(key_id: object::Id) -> (TestClient, pss::Signer<S>)
+fn create_pss_signer<S>(key_id: object::Id) -> pss::Signer<S>
 where
     S: SignatureAlgorithm,
 {
     let client = crate::get_hsm_client();
     create_yubihsm_key(&client, key_id, yubihsm::asymmetric::Algorithm::Rsa2048);
-    let signer = pss::Signer::create(client.clone(), key_id).unwrap();
-    (client, signer)
+    pss::Signer::create(client.clone(), key_id).unwrap()
 }
 
-fn create_pkcs_signer<S>(key_id: object::Id) -> (TestClient, pkcs1::Signer<S>)
+fn create_pkcs_signer<S>(key_id: object::Id) -> pkcs1::Signer<S>
 where
     S: SignatureAlgorithm,
 {
     let client = crate::get_hsm_client();
     create_yubihsm_key(&client, key_id, yubihsm::asymmetric::Algorithm::Rsa2048);
-    let signer = pkcs1::Signer::create(client.clone(), key_id).unwrap();
-    (client, signer)
+    pkcs1::Signer::create(client.clone(), key_id).unwrap()
 }
 
 /// Create the key on the YubiHSM to use for this test
@@ -185,7 +183,7 @@ fn create_yubihsm_key(client: &Client, key_id: object::Id, alg: yubihsm::asymmet
 
 #[test]
 fn rsa_pss_sha256_sign_test() {
-    let (_client, signer) = create_pss_signer::<sha2::Sha256>(60221);
+    let signer = create_pss_signer::<sha2::Sha256>(221);
     let verifying_key = signer.verifying_key();
     let verifying_key_from_public =
         ::rsa::pss::VerifyingKey::<sha2::Sha256>::new(signer.public_key());
@@ -200,7 +198,7 @@ fn rsa_pss_sha256_sign_test() {
 
 #[test]
 fn rsa_pkcs1_sha256_sign_test() {
-    let (_client, signer) = create_pkcs_signer::<sha2::Sha256>(60222);
+    let signer = create_pkcs_signer::<sha2::Sha256>(222);
     let verifying_key = signer.verifying_key();
     let verifying_key_from_public =
         ::rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(signer.public_key());
@@ -215,7 +213,7 @@ fn rsa_pkcs1_sha256_sign_test() {
 
 #[test]
 fn rsa_pss_sha1_ca() {
-    let (_client, signer) = create_pss_signer::<sha1::Sha1>(60223);
+    let signer = create_pss_signer::<sha1::Sha1>(223);
 
     let serial_number = SerialNumber::from(42u32);
     let validity = Validity::from_now(Duration::new(5, 0)).unwrap();
@@ -232,7 +230,7 @@ fn rsa_pss_sha1_ca() {
 
 #[test]
 fn rsa_pss_sha256_ca() {
-    let (_client, signer) = create_pss_signer::<sha2::Sha256>(60224);
+    let signer = create_pss_signer::<sha2::Sha256>(224);
 
     let serial_number = SerialNumber::from(42u32);
     let validity = Validity::from_now(Duration::new(5, 0)).unwrap();
@@ -249,7 +247,7 @@ fn rsa_pss_sha256_ca() {
 
 #[test]
 fn rsa_pkcs1_sha256_ca() {
-    let (_client, signer) = create_pkcs_signer::<sha2::Sha256>(60225);
+    let signer = create_pkcs_signer::<sha2::Sha256>(225);
 
     let serial_number = SerialNumber::from(42u32);
     let validity = Validity::from_now(Duration::new(5, 0)).unwrap();
@@ -267,12 +265,12 @@ fn rsa_pkcs1_sha256_ca() {
 #[test]
 fn rsa_raw_pkcs1_sha256_sign_test() {
     let client = crate::get_hsm_client();
-    create_yubihsm_key(&client, 60226, yubihsm::asymmetric::Algorithm::Rsa2048);
+    create_yubihsm_key(&client, 226, yubihsm::asymmetric::Algorithm::Rsa2048);
 
     let signature = client
-        .sign_rsa_pkcs1v15_sha256(60226, TEST_MESSAGE)
+        .sign_rsa_pkcs1v15_sha256(226, TEST_MESSAGE)
         .expect("sign message");
-    let public_key = client.get_public_key(60226).unwrap().rsa().unwrap();
+    let public_key = client.get_public_key(226).unwrap().rsa().unwrap();
     let verifying_key = ::rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(public_key);
     assert!(verifying_key
         .verify(
@@ -285,12 +283,12 @@ fn rsa_raw_pkcs1_sha256_sign_test() {
 #[test]
 fn rsa_raw_pss_sha256_sign_test() {
     let client = crate::get_hsm_client();
-    create_yubihsm_key(&client, 60227, yubihsm::asymmetric::Algorithm::Rsa2048);
+    create_yubihsm_key(&client, 227, yubihsm::asymmetric::Algorithm::Rsa2048);
 
     let signature = client
-        .sign_rsa_pss_sha256(60227, TEST_MESSAGE)
+        .sign_rsa_pss_sha256(227, TEST_MESSAGE)
         .expect("sign message");
-    let public_key = client.get_public_key(60227).unwrap().rsa().unwrap();
+    let public_key = client.get_public_key(227).unwrap().rsa().unwrap();
     let verifying_key = ::rsa::pss::VerifyingKey::<sha2::Sha256>::new(public_key);
     assert!(verifying_key
         .verify(
@@ -303,12 +301,17 @@ fn rsa_raw_pss_sha256_sign_test() {
 #[test]
 fn rsa_pss_custom_salt_sign_test() {
     let salt_len = 128;
-    let client = crate::get_hsm_client();
-    create_yubihsm_key(&client, 60228, yubihsm::asymmetric::Algorithm::Rsa2048);
-    assert!(pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 60228, 222).is_ok());
-    assert!(pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 60228, 223).is_err());
-    let signer =
-        pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 60228, salt_len).unwrap();
+    let signer = {
+        let client = crate::get_hsm_client();
+        create_yubihsm_key(&client, 228, yubihsm::asymmetric::Algorithm::Rsa2048);
+        assert!(
+            pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 228, 222).is_ok()
+        );
+        assert!(
+            pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 228, 223).is_err()
+        );
+        pss::Signer::<sha2::Sha256>::create_with_salt_len(client.clone(), 228, salt_len).unwrap()
+    };
 
     let verifying_key = signer.verifying_key();
     let verifying_key_from_public = ::rsa::pss::VerifyingKey::<sha2::Sha256>::new_with_salt_len(

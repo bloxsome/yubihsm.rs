@@ -76,7 +76,7 @@ fn roundtrip_cbc_test() {
 
         let test_cipher_key_capabilities: Capability =
             Capability::DECRYPT_CBC | Capability::ENCRYPT_CBC;
-        let key_id = 60123;
+        let key_id = 123;
         let alg = C::HSM_SYMMETRIC_ALGORITHM;
 
         let _ = client.delete_object(key_id, yubihsm::object::Type::SymmetricKey);
@@ -120,7 +120,7 @@ fn generate_symmetric_key() {
     let mut rng = rand::rng();
     let client = crate::get_hsm_client();
 
-    let key_id = 60123;
+    let key_id = 123;
     let test_cipher_key_capabilities: Capability =
         Capability::DECRYPT_CBC | Capability::ENCRYPT_CBC | Capability::EXPORTABLE_UNDER_WRAP;
     let exported_key_type = object::Type::SymmetricKey;
@@ -142,7 +142,7 @@ fn generate_symmetric_key() {
     let algorithm = wrap::Algorithm::Aes128Ccm;
     let capabilities = Capability::EXPORT_WRAPPED | Capability::IMPORT_WRAPPED;
     let delegated_capabilities = Capability::all();
-    let wrap_key_id = 60124;
+    let wrap_key_id = 124;
     let _ = client.delete_object(wrap_key_id, yubihsm::object::Type::WrapKey);
 
     client

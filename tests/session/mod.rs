@@ -12,10 +12,10 @@
 /// per iteration this test would pass even with no `Drop` handler at all.
 #[test]
 fn sessions_are_released_on_drop() {
-    let (_guard, connector) = crate::get_hsm_connector();
+    let connector = crate::create_mockhsm_connector();
 
     for i in 0..40 {
-        let client = yubihsm::Client::open(connector.clone(), crate::get_hsm_credentials(), true)
+        let client = yubihsm::Client::open(connector.clone(), Default::default(), true)
             .unwrap_or_else(|err| panic!("failed opening client #{i}: {err}"));
 
         // Exercise the session so it is genuinely established, not just created.
@@ -37,10 +37,10 @@ fn sessions_are_released_on_drop() {
 #[test]
 #[should_panic(expected = "unwind with a live session")]
 fn dropping_a_session_while_unwinding_does_not_abort() {
-    let (_guard, connector) = crate::get_hsm_connector();
+    let connector = crate::create_mockhsm_connector();
 
-    let client = yubihsm::Client::open(connector, crate::get_hsm_credentials(), true)
-        .expect("failed opening client");
+    let client =
+        yubihsm::Client::open(connector, Default::default(), true).expect("failed opening client");
 
     client.device_info().expect("failed talking to HSM");
 

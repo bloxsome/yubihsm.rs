@@ -31,7 +31,7 @@ use {
     yubihsm::ecdsa::Secp256k1,
 };
 
-use crate::{clear_test_key_slot, TestClient, TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL};
+use crate::{clear_test_key_slot, TEST_DOMAINS, TEST_KEY_ID, TEST_KEY_LABEL};
 
 /// Domain IDs for test key
 const TEST_SIGNING_KEY_DOMAINS: yubihsm::Domain = yubihsm::Domain::DOM1;
@@ -47,9 +47,8 @@ const TEST_MESSAGE: &[u8] =
     b"The Elliptic Curve Digital Signature Algorithm (ECDSA) is a variant of the \
       Digital Signature Algorithm (DSA) which uses elliptic curve cryptography.";
 
-/// Create the signer for this test. The key is deleted when the client is
-/// dropped.
-fn create_signer<C>(key_id: object::Id) -> (TestClient, ecdsa::Signer<C>)
+/// Create the signer for this test
+fn create_signer<C>(key_id: object::Id) -> ecdsa::Signer<C>
 where
     C: CurveAlgorithm + CurveArithmetic + PointCompression + EcdsaCurve,
     AffinePoint<C>: FromSec1Point<C> + ToSec1Point<C>,
@@ -57,8 +56,7 @@ where
 {
     let client = crate::get_hsm_client();
     create_yubihsm_key(&client, key_id, C::asymmetric_algorithm());
-    let signer = ecdsa::Signer::create(client.clone(), key_id).unwrap();
-    (client, signer)
+    ecdsa::Signer::create(client.clone(), key_id).unwrap()
 }
 
 /// Create the key on the YubiHSM to use for this test
@@ -81,9 +79,10 @@ fn create_yubihsm_key(client: &Client, key_id: object::Id, alg: yubihsm::asymmet
         .unwrap();
 }
 
+#[cfg(feature = "untested")]
 #[test]
 fn ecdsa_nistp256_sign_test() {
-    let (_client, signer) = create_signer::<NistP256>(60201);
+    let signer = create_signer::<NistP256>(201);
     let verify_key = p256::ecdsa::VerifyingKey::from_sec1_point(signer.public_key()).unwrap();
 
     let signature: ecdsa::Signature<NistP256> = signer.sign(TEST_MESSAGE);
@@ -93,7 +92,7 @@ fn ecdsa_nistp256_sign_test() {
 #[cfg(feature = "secp256k1")]
 #[test]
 fn ecdsa_secp256k1_sign_test() {
-    let (_client, signer) = create_signer::<Secp256k1>(60202);
+    let signer = create_signer::<Secp256k1>(202);
     let verify_key = k256::ecdsa::VerifyingKey::from_sec1_point(signer.public_key()).unwrap();
 
     let signature: ecdsa::Signature<Secp256k1> = signer.sign(TEST_MESSAGE);
@@ -105,7 +104,7 @@ fn ecdsa_secp256k1_sign_test() {
 fn ecdsa_secp256k1_sign_recover_test() {
     use k256::{ecdsa::VerifyingKey, PublicKey};
 
-    let (_client, signer) = create_signer::<Secp256k1>(60203);
+    let signer = create_signer::<Secp256k1>(203);
     let verify_key = VerifyingKey::from_sec1_point(signer.public_key()).unwrap();
 
     let (signature, recovery_id) = signer
@@ -140,7 +139,7 @@ fn ecdsa_secp256k1_sign_recover_test() {
 
 #[test]
 fn ecdsa_nistp256_ca() {
-    let (_client, signer) = create_signer::<NistP256>(60204);
+    let signer = create_signer::<NistP256>(204);
 
     let serial_number = SerialNumber::from(42u32);
     let validity = Validity::from_now(Duration::new(5, 0)).unwrap();
@@ -159,7 +158,7 @@ fn ecdsa_nistp256_ca() {
 
 #[test]
 fn ecdsa_nistp384_ca() {
-    let (_client, signer) = create_signer::<NistP384>(60205);
+    let signer = create_signer::<NistP384>(205);
 
     let serial_number = SerialNumber::from(42u32);
     let validity = Validity::from_now(Duration::new(5, 0)).unwrap();
@@ -185,7 +184,7 @@ fn ecdsa_nistp384_import_wrapped() {
     let capabilities =
         Capability::SIGN_ECDSA | Capability::EXPORT_WRAPPED | Capability::IMPORT_WRAPPED;
     let delegated_capabilities = Capability::all();
-    let asymmetric_key_id = 60206;
+    let asymmetric_key_id = 206;
 
     let plaintext = wrap::Plaintext::from_ecdsa(
         algorithm,
@@ -261,7 +260,7 @@ fn ecdsa_nistp384_put_key() {
         | Capability::IMPORT_WRAPPED
         | Capability::EXPORTABLE_UNDER_WRAP;
     let delegated_capabilities = Capability::all();
-    let asymmetric_key_id = 60207;
+    let asymmetric_key_id = 207;
     let algorithm = wrap::Algorithm::Aes256Ccm;
 
     let client = crate::get_hsm_client();

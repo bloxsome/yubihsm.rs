@@ -9,21 +9,6 @@ mod ed25519;
 /// HMAC-SHA-256 test vectors
 mod hmac;
 
-/// SSH certificate template, from Yubico's example (see `ssh/README.md`)
-pub const SSH_TEMPLATE: &[u8] = include_bytes!("ssh/template.bin");
-
-/// CA key for the SSH example
-#[allow(dead_code)]
-pub const SSH_CA_KEY: &[u8] = include_bytes!("ssh/ca_key.bin");
-
-/// Request for the SSH example: timestamp, its signature, and certificate data
-#[allow(dead_code)]
-pub const SSH_REQUEST: &[u8] = include_bytes!("ssh/request.bin");
-
-/// Expected response for the SSH example
-#[allow(dead_code)]
-pub const SSH_SIGNATURE: &[u8] = include_bytes!("ssh/signature.bin");
-
 pub use self::aesccm::AESCCM_TEST_VECTORS;
 pub use self::ed25519::ED25519_TEST_VECTORS;
 pub use self::hmac::HMAC_SHA256_TEST_VECTORS;

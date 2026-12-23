@@ -4,7 +4,7 @@ use ed25519_dalek::{Verifier, VerifyingKey};
 use yubihsm::{asymmetric::signature::Signer as _, ed25519, Client};
 
 /// Key ID to use for test key
-const TEST_SIGNING_KEY_ID: yubihsm::object::Id = 60200;
+const TEST_SIGNING_KEY_ID: yubihsm::object::Id = 200;
 
 /// Domain IDs for test key
 const TEST_SIGNING_KEY_DOMAINS: yubihsm::Domain = yubihsm::Domain::DOM1;
